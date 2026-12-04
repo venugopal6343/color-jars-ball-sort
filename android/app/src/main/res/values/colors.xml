@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same dark purple as the game background (shows behind the status bar on older phones) -->
+    <color name="cj_background">#1A1240</color>
+</resources>

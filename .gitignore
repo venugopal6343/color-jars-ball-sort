@@ -1,0 +1,31 @@
+# --- Secrets: never commit ---
+keys/
+*.jks
+*.keystore
+android/keystore.properties
+local.properties
+.env*
+
+# --- Builds and dependencies ---
+*.aab
+*.apk
+node_modules/
+android/build/
+android/app/build/
+.gradle/
+
+# --- Private store / account notes (kept on the owner's PC only) ---
+store/ADMOB.md
+store/PLAY-STORE-GUIDE.md
+store/publish-guide.html
+store/guide/
+store/*.pdf
+store/TESTER-*
+store/play-on-phone-qr.png
+qr-phone-test.png
+
+# --- OS / editor ---
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

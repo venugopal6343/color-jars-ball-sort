@@ -1,0 +1,1 @@
+{"name":"color-jars","version":"1.0.0","private":true,"dependencies":{"@capacitor-community/admob":"8.4.2","@capacitor/android":"^8.6.3","@capacitor/app":"^8.1.2","@capacitor/cli":"^8.6.3","@capacitor/core":"^8.6.3","@capacitor/preferences":"^8.0.1"},"devDependencies":{"qrcode":"^1.5.4"}}

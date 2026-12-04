@@ -1,0 +1,21 @@
+{
+  "appId": "com.colorjars.ballsort",
+  "appName": "Color Jars",
+  "webDir": "www",
+  "backgroundColor": "#1a1240",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false,
+    "minWebViewVersion": 89
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "DARK"
+    }
+  },
+  "server": {
+    "errorPath": "update-webview.html"
+  }
+}

@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Color Jars</string>
+    <string name="title_activity_main">Color Jars</string>
+    <string name="package_name">com.colorjars.ballsort</string>
+    <string name="custom_url_scheme">com.colorjars.ballsort</string>
+    <string name="admob_app_id">ca-app-pub-2016727853087707~8076590003</string>
+</resources>
