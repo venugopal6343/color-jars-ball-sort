@@ -9,11 +9,11 @@
 
 <p align="center">
   A colorful, relaxing ball-sorting puzzle for Android.<br>
-  <b>Published on Google Play</b> (closed testing now, public launch coming soon).
+  <b>Live on Google Play</b> (version 1.2.1).
 </p>
 
 <p align="center">
-  <a href="https://play.google.com/apps/testing/com.colorjars.ballsort"><img alt="Join the test on Google Play" src="https://img.shields.io/badge/Google%20Play-Join%20the%20test-34A853?logo=googleplay&logoColor=white"></a>
+  <a href="https://play.google.com/store/apps/details?id=com.colorjars.ballsort"><img alt="Get it on Google Play" src="https://img.shields.io/badge/Google%20Play-Get%20it%20now-34A853?logo=googleplay&logoColor=white"></a>
   <img alt="Version" src="https://img.shields.io/badge/version-1.2.1-6f42c1">
   <img alt="Android" src="https://img.shields.io/badge/Android-7.0%2B%20·%20target%20API%2036-3DDC84?logo=android&logoColor=white">
   <img alt="Capacitor" src="https://img.shields.io/badge/Capacitor-8-119EFF?logo=capacitor&logoColor=white">

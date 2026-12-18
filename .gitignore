@@ -21,6 +21,7 @@ store/publish-guide.html
 store/guide/
 store/*.pdf
 store/TESTER-*
+store/PRODUCTION-APPLICATION.md
 store/play-on-phone-qr.png
 qr-phone-test.png
 
