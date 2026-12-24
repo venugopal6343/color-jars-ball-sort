@@ -1,0 +1,47 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Color Jars store shots</title>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=block" rel="stylesheet">
+<style>
+html,body{margin:0;width:540px;height:960px;overflow:hidden;font-family:"Baloo 2","Segoe UI",sans-serif;color:#fff;
+ background:radial-gradient(90% 60% at 10% 0%,#4a2382 0%,transparent 65%),radial-gradient(90% 60% at 100% 100%,#0e3170 0%,transparent 60%),#160e3a}
+#cap{position:absolute;left:0;right:0;top:22px;text-align:center}
+#cap h1{margin:0;font-size:50px;line-height:1;font-weight:800;text-shadow:0 4px 16px rgba(0,0,0,.4)}
+#cap p{margin:6px 0 0;font-size:23px;font-weight:600;color:rgba(255,255,255,.8)}
+.rb{background:linear-gradient(90deg,#ff4d6d,#ffd23f 30%,#3ddc84 55%,#4d8bff 80%,#b26bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.g{color:#3ddc84}.y{color:#ffd23f}.o{color:#ff8c42}.c{color:#2ee6d6}
+#phone{position:absolute;left:84px;top:150px;width:372px;height:800px;border-radius:44px;background:linear-gradient(145deg,#3a3550,#101018 40%,#24212f);box-shadow:0 24px 60px rgba(0,0,0,.55),0 0 0 1.5px rgba(255,255,255,.12) inset,0 0 80px rgba(160,110,255,.25)}
+#screen{position:absolute;left:8px;top:8px;width:356px;height:784px;border-radius:36px;overflow:hidden;background:#1a1240}
+iframe{width:356px;height:784px;border:0}
+</style></head><body>
+<div id="cap"></div><div id="phone"><div id="screen"></div></div>
+<script src="/levels.js"></script>
+<script>
+(async function(){
+const $ = id => document.getElementById(id);
+const scene = new URLSearchParams(location.search).get('s');
+const sol = await (await fetch('/tests/solutions.json')).json(), L = window.LEVELS;
+const d = new Date(), today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const after = (lv, k) => { const j = L[lv].jars.map(x => x.slice()); sol[lv].slice(0, k).forEach(([a, b]) => j[b].push(j[a].pop())); return j; };
+const base = (unl, doneTo) => { const done = {}; for (let i = 0; i < doneTo; i++) done[i] = 1; return { unlocked: unl, done, sound: true, tutorialDone: true, seen: { cobra: 1, giant: 1, match: 1, mystery: 1 }, giantDay: today, hints: 5, adWins: 0 }; };
+const playAt = (lv, k, t) => ({ l: lv, j: after(lv, k), h: sol[lv].slice(0, k), m: k, t, v: after(lv, k).map(x => x.map(() => 0)) });
+const SC = {
+  play:   { cap: 'Sort the <span class="rb">colors</span>', sub: 'Tap a jar, then tap where the ball goes', save: () => Object.assign(base(91, 90), { play: playAt(90, 12, 742000) }), wait: 300, go: (D, W) => tap(D, W, sol[90][12][0]) },
+  levels: { cap: '<span class="y">300</span> levels', sub: '12 worlds · Beginner to Immortal', save: () => base(251, 250), go: D => { D.getElementById('levelsBtn').click(); }, wait: 900, after: D => { const g = D.getElementById('levelGrid'); const h = [...g.querySelectorAll('.sec-h')][10]; g.scrollTop = h.offsetTop - g.offsetTop - 120; } },
+  giant:  { cap: 'Beat the <span class="o">Giant\'s clock</span>', sub: 'Too slow? He smashes the jars!', save: () => Object.assign(base(151, 150), { play: playAt(150, 20, 1200) }), wait: 3550 },
+  hint:   { cap: 'Stuck? Use a <span class="c">hint</span> 💡', sub: 'The arrow shows which jar to take from', save: () => Object.assign(base(212, 211), { play: playAt(211, 24, 2316000) }), go: D => D.getElementById('hintBtn').click(), wait: 2400 },
+  win:    { cap: 'Fill every <span class="g">jar!</span>', sub: 'Party time after every level', save: () => Object.assign(base(41, 40), { play: playAt(40, sol[40].length - 1, 300000) }), go: (D, W) => { const m = sol[40][sol[40].length - 1]; tap(D, W, m[0]); setTimeout(() => tap(D, W, m[1]), 120); }, wait: 4300 }
+};
+function tap(D, W, i) { D.querySelectorAll('#board .jar')[i].dispatchEvent(new W.PointerEvent('pointerdown', { bubbles: true, cancelable: true })); }
+const S = SC[scene];
+$('cap').innerHTML = `<h1>${S.cap}</h1><p>${S.sub}</p>`;
+window.__promoSave = () => S.save();
+const f = document.createElement('iframe'); f.src = '/index.html?promo=' + scene; $('screen').appendChild(f);
+await new Promise(r => f.onload = r); await new Promise(r => setTimeout(r, 300));
+const D = f.contentDocument, W = f.contentWindow;
+W.__cj.noCobra = true;
+if (scene !== 'levels') D.getElementById('playBtn').click();
+await new Promise(r => setTimeout(r, 500));
+await document.fonts.ready;
+window.__shot = { wait: S.wait || 300, go() { W.__cj.noCobra = false; if (S.go) S.go(D, W); }, after() { if (S.after) S.after(D, W); } };
+window.__ready = true;
+})();
+</script></body></html>

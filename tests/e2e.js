@@ -118,6 +118,9 @@
       });
     });
     if (document.documentElement.scrollWidth > W + 1) issues.push(`${tag} page scrolls sideways`);
+    { const hb = document.getElementById('hintBtn').getBoundingClientRect(), cs = getComputedStyle(document.documentElement), adH = parseFloat(cs.getPropertyValue('--ad-h')) || 0, sb = parseFloat(cs.getPropertyValue('--safe-area-inset-bottom')) || 0;
+      if (hb.bottom > H - sb - adH + 0.5 || hb.top < 0 || hb.height < 40) issues.push(`${tag} hint button off screen or under the banner`);
+      rs.forEach((r, k) => { if (!(r.right <= hb.left || hb.right <= r.left || r.bottom <= hb.top || hb.bottom <= r.top)) issues.push(`${tag} hint button overlaps jar${k}`); }); }
     [...document.querySelectorAll('#game .topbar > *')].forEach(e => { const r = e.getBoundingClientRect(); if (r.right > W + 1 || r.left < -1) issues.push(`${tag} top bar button cut off`); });
     return issues;
   }
@@ -145,6 +148,135 @@
       }
       fast = false; window.__cj.quick = false;
       return { tested: to - from + 1, fails, jsErrors: errors.slice() };
+    },
+    // hints: counter on home + game, grey "Hints: 0", hint shows a legal move, costs 1, never charged when no move is shown; shop (web: fake pay)
+    async hints() {
+      // the arrow (at the top of its bounce) must never cover another jar
+      const arrowClear = (own) => { const a = document.querySelector(".hint-arrow"); if (!a) return "no arrow"; a.style.animation = "none"; const r = a.getBoundingClientRect(); a.style.animation = ""; const hb = parseFloat(getComputedStyle(a).getPropertyValue("--hb")) || 10; const hit = jarsEl().findIndex((j, k) => { if (k === own) return false; const q = j.getBoundingClientRect(); return r.left < q.right && r.right > q.left && r.top - hb * 1.4 < q.bottom && r.bottom > q.top; }); return hit < 0 ? "" : "covers jar " + (hit + 1); };
+      const out = []; const ok = (c, m) => { if (!c) out.push('FAIL ' + m); };
+      const H = window.__cj, txt = () => $('hintTxt').textContent, chip = () => $('homeHints').textContent.replace(/\s+/g, ' ').trim();
+      if (!$('home').classList.contains('active')) { if (visible($('win'))) $('winHome').click(); else $('backBtn').click(); await sleep(30); }
+      if (visible($('shop'))) $('shopClose').click();
+      H.setHints(5); await sleep(10);
+      ok(/Hints: 5/.test(chip()) && !$('homeHints').classList.contains('zero'), 'home chip shows Hints: 5 in color (' + chip() + ')');
+      fast = true; H.noCobra = true;
+      // play a few levels to the end with hints only (proves every hint is a real, legal move toward a win)
+      H.setHints(999);
+      for (const i of [3, 30, 47, 140, 210, 260, 299, 340, 420, 499]) {
+        await goLevel(i); if (visible($('tutorial'))) $('skipTut').click();
+        const L = window.LEVELS[i], cap = L.cap || 4; let used = 0, slow = 0;
+        for (let step = 0; step < 400 && !visible($('win')) && !H.saved().done[i]; step++) {
+          const before = H.hints(), t0 = Date.now();
+          $('hintBtn').click();
+          await waitFor(() => H.hintState().on || (!H.hintState().busy && H.hints() === before && Date.now() - t0 > 200), 20000, `L${i + 1}: hint`);
+          slow = Math.max(slow, Date.now() - t0);
+          const st = H.hintState(); if (!st.on) { out.push(`FAIL L${i + 1}: no hint shown at step ${step}`); break; }
+          ok(H.hints() === before - 1, `L${i + 1}: hint costs exactly 1`);
+          const b = readBoard(), A = b[st.a], B = b[st.b];
+          ok(A.length && B.length < cap && (!L.strict || !B.length || B[B.length - 1] === A[A.length - 1]), `L${i + 1}: hint move is legal`);
+          ok(jarsEl()[st.a].classList.contains('hint-from') && jarsEl()[st.b].classList.contains('hint-to'), `L${i + 1}: hint outlines the right jars`);
+          ok(document.querySelectorAll('.hint-arrow').length === 1 && jarsEl()[st.a].querySelector('.hint-arrow.take') && jarsEl()[st.a].classList.contains('hint-now'), `L${i + 1}: arrow first on the jar to take from`);
+          { const c = arrowClear(st.a); ok(!c, `L${i + 1}: TAKE arrow clear of other jars (${c})`); }
+          { const ar = document.querySelector('.hint-arrow').getBoundingClientRect(); ok(ar.width >= 30 && ar.top >= 0, `L${i + 1}: arrow big and on screen (${Math.round(ar.width)}px, top ${Math.round(ar.top)})`); }
+          $('hintBtn').click(); await sleep(15); ok(H.hints() === before - 1, `L${i + 1}: tapping Hint again while shown is free`);
+          tap(st.a); await sleep(5);
+          ok(document.querySelectorAll('.hint-arrow').length === 1 && jarsEl()[st.b].querySelector('.hint-arrow.drop') && jarsEl()[st.b].classList.contains('hint-now'), `L${i + 1}: after pick-up the arrow moves to the jar to drop in`);
+          { const c = arrowClear(st.b); ok(!c, `L${i + 1}: DROP arrow clear of other jars (${c})`); }
+          tap(st.b); await idle(); await sleep(5);
+          ok(!H.hintState().on && !document.querySelector('.hint-from'), `L${i + 1}: hint gone after the move`);
+          used++;
+        }
+        await waitFor(() => visible($('win')), 5000, `L${i + 1}: win with hints`);
+        ok(!document.querySelector('.hint-arrow'), `L${i + 1}: no arrow left`);
+        out.push(`info L${i + 1}: ${used} hints, slowest ${slow} ms`);
+        $('winHome').click(); await sleep(30);
+      }
+      // dead end: no hint charged
+      ok(eq(H.hintSolve([[0, 1], [1, 0]], 2, true), { none: 1 }), 'solver reports a dead end');
+      // zero hints: grey button, tapping opens the shop; timer waits while the shop is open
+      H.setHints(1); await goLevel(60);
+      ok(txt() === 'Hints: 1' && !$('hintBtn').classList.contains('zero'), 'game button shows Hints: 1');
+      $('hintBtn').click(); await waitFor(() => H.hintState().on, 20000, 'last hint');
+      ok(txt() === 'Hints: 0' && $('hintBtn').classList.contains('zero'), 'button turns grey "Hints: 0"');
+      ok(getComputedStyle($('hintBtn')).filter.includes('grayscale'), 'grey look');
+      const hb = readBoard(); const st0 = H.hintState(); tap(st0.a); await sleep(5); tap(st0.b); await idle();
+      H.noCobra = false; await sleep(50);
+      $('hintBtn').click(); await sleep(30);
+      ok(visible($('shop')) && /Out of hints/.test($('shopTitle').textContent), 'out of hints opens the shop');
+      ok(eq(readBoard().length, hb.length), 'board unchanged');
+      const t1 = H.cobraState().left; await sleep(1200); ok(Math.abs(H.cobraState().left - t1) < 300, 'timer paused while the shop is open');
+      tap(0); await sleep(30); ok(!document.querySelector('.jar.selected'), 'board ignores taps behind the shop');
+      const ids = H.shopState().items; ok(eq(ids, ['video', 'hints_5', 'hints_15', 'hints_40', 'remove_ads', 'noads_hints_40']), 'shop lists video, 3 packs, no ads, bundle: ' + ids);
+      ok(/Lifetime/.test($('shopAds').textContent), 'Remove Ads and the bundle say Lifetime');
+      ok(/₹49/.test($('shopHints').textContent) && /POPULAR/.test($('shopHints').textContent) && /BEST VALUE/.test($('shopHints').textContent) && /BEST DEAL/.test($('shopAds').textContent), 'prices and deal tags shown');
+      document.querySelector('[data-id="hints_15"]').click(); await sleep(20); ok(H.hints() === 0, 'no Play app = nothing given');
+      H.fakePay = true;
+      document.querySelector('[data-id="hints_15"]').click(); await sleep(20);
+      ok(H.hints() === 15 && /You have.*15/.test($('shopHave').textContent) && txt() === 'Hints: 15' && !$('hintBtn').classList.contains('zero'), 'bought 15: counter updated everywhere');
+      document.querySelector('[data-id="noads_hints_40"]').click(); await sleep(20);
+      ok(H.hints() === 55 && H.saved().noAds && /Ads removed/.test($('shopAds').textContent) && !document.querySelector('[data-id="remove_ads"]'), 'bundle: no ads + 40 hints, ad items replaced by thank-you');
+      $('shopClose').click(); await sleep(20); ok(!visible($('shop')), 'shop closes');
+      $('backBtn').click(); await sleep(30);
+      ok(/Hints: 55/.test(chip()), 'home chip shows the new count');
+      $('shopBtn').click(); await sleep(20); ok(visible($('shop')) && /Shop/.test($('shopTitle').textContent), 'Shop button opens the shop'); $('shopClose').click();
+      H.setHints(0); await sleep(10); ok(/Hints: 0/.test(chip()) && $('homeHints').classList.contains('zero'), 'home chip grey at 0');
+      H.fakePay = false; fast = false; H.noCobra = false;
+      return { out, jsErrors: errors.slice() };
+    },
+    // Play Billing through the fake plugin (page loaded as /?native=1): consume packs, acknowledge no-ads, restore, pending, cancel, no ads after buying
+    async shop() {
+      const out = []; const ok = (c, m) => { if (!c) out.push('FAIL ' + m); };
+      const H = window.__cj, P = window.__mock && window.__mock.pay, A = window.__mock && window.__mock.ad;
+      if (!P) return { out: ['FAIL load the page as /?native=1'], jsErrors: errors.slice() };
+      const C = () => P.calls.join(' ');
+      if (!$('home').classList.contains('active')) { $('backBtn').click(); await sleep(30); }
+      P.setOwned([]); { const s0 = H.saved(); s0.noAds = false; s0.tok = []; s0.hints = 2; H.forceSave(s0); }
+      await waitFor(() => /getPurchases:inapp/.test(C()) && /getProducts:inapp/.test(C()), 4000, 'restore + prices at start');
+      $('homeHints').click(); await waitFor(() => /₹49\.00/.test($('shopHints').textContent), 3000, 'Play prices');
+      document.querySelector('[data-id="hints_15"]').click();
+      await waitFor(() => H.hints() === 17, 3000, '+15');
+      ok(/buy:hints_15:inapp:false:false/.test(C()), 'bought as in-app, granted before consume');
+      await waitFor(() => !P.owned().length, 2000, 'consumed'); ok(/consume:tok/.test(C()), 'pack consumed so it can be bought again');
+      document.querySelector('[data-id="hints_15"]').click(); await waitFor(() => H.hints() === 32, 3000, 'second pack');
+      P.result = 'cancel'; document.querySelector('[data-id="hints_5"]').click(); await sleep(150); ok(H.hints() === 32, 'cancel gives nothing');
+      P.result = 'pending'; document.querySelector('[data-id="hints_5"]').click(); await sleep(150);
+      ok(H.hints() === 32 && /pending/i.test($('toast').textContent), 'pending payment: nothing yet, player told');
+      const pend = P.owned()[0]; P.setOwned([Object.assign({}, pend, { purchaseState: '1' })]);
+      P.emit('transactionUpdated', Object.assign({}, pend, { purchaseState: '1' })); await sleep(30);
+      ok(H.hints() === 37, 'pending completes: +5'); await sleep(30); ok(!P.owned().length, 'then consumed');
+      P.emit('transactionUpdated', Object.assign({}, pend, { purchaseState: '1' })); await sleep(30); ok(H.hints() === 37, 'same purchase never counted twice');
+      P.result = 'ok'; document.querySelector('[data-id="remove_ads"]').click();
+      await waitFor(() => H.saved().noAds, 3000, 'no ads');
+      await sleep(30); ok(P.owned().length === 1 && P.owned()[0].isAcknowledged, 'no-ads purchase acknowledged, still owned');
+      ok(/Ads removed/.test($('shopAds').textContent), 'shop shows ads removed');
+      $('shopClose').click(); await sleep(20);
+      // restore: a save without the purchase gets it back from Google Play
+      const sv = H.saved(); sv.noAds = false; sv.tok = []; Storage.prototype.setItem.call(localStorage, 'cj_save', JSON.stringify(sv));
+      H.forceSave && H.forceSave(sv);
+      $('shopBtn').click(); await sleep(20); $('shopRestore').click(); await sleep(80);
+      ok(H.saved().noAds, 'restore purchases brings No Ads back'); $('shopClose').click();
+      // no banner / no full-screen ad with No Ads; rewarded video still works
+      if (A) {
+        const n0 = A.calls.filter(c => c.startsWith('showBanner') || c === 'resumeBanner').length;
+        fast = true; H.noCobra = true; await goLevel(2); if (visible($('tutorial'))) $('skipTut').click(); await sleep(200);
+        ok(A.calls.filter(c => c.startsWith('showBanner') || c === 'resumeBanner').length === n0 && H.ads().cssH <= 0, 'no banner while playing');
+        H.setAdWins(9); H.adGap(0); const nI = A.calls.filter(c => c === 'showInter').length;
+        $('backBtn').click(); await sleep(20); $('playBtn').click(); await sleep(30);
+        ok(A.calls.filter(c => c === 'showInter').length === nI, 'no full-screen ad');
+        $('backBtn').click(); await sleep(20);
+        H.setHints(0); $('shopBtn').click(); await sleep(20); $('shopVideo').click();
+        await waitFor(() => H.hints() === 1, 5000, 'video hint'); ok(/showReward/.test(A.calls.join(' ')), 'free hint by video (optional) still works');
+        await waitFor(() => !H.ads().showing, 3000, 'video closed');
+        // only 1 free video hint a day
+        ok(/tomorrow/i.test($('shopVideoSub').textContent), 'after 1 video hint the shop says come back tomorrow (' + $('shopVideoSub').textContent + ')');
+        const nR = A.calls.filter(c => c === 'showReward').length; $('shopVideo').click(); await sleep(150);
+        ok(H.hints() === 1 && A.calls.filter(c => c === 'showReward').length === nR, 'second video hint the same day refused, no video shown');
+        $('shopClose').click();
+        fast = false; H.noCobra = false;
+      }
+      // Android back closes the shop
+      $('shopBtn').click(); await sleep(20); window.__mock.fire('backButton'); await sleep(20); ok(!visible($('shop')) && $('home').classList.contains('active'), 'Back closes the shop only');
+      return { out, jsErrors: errors.slice() };
     },
     async layoutAll() {
       fast = true;
@@ -191,7 +323,7 @@
     async cobra() {
       const out = []; const ok = (c, m) => { if (!c) out.push('FAIL ' + m); };
       const sol = await (await fetch('/tests/solutions.json')).json();
-      for (const i of [11, 29, 24, 120, 199]) {
+      for (const i of [11, 29, 24, 120, 199, 249, 299]) {
         fast = true; window.__cj.noCobra = true;
         await goLevel(i);
         ok(visible($('cobraBar')) && visible($('giant')) && !visible($('cobra')), `L${i + 1}: sleeping giant shown`);
@@ -234,8 +366,9 @@
         ok(/^\d+:\d\d$/.test($('cobraTime').textContent) && $('cobraTime').textContent !== '0:00', `L${i + 1}: timer restarted`);
       }
       // the giant sleeps on every level; every 25-level section has its own name and fixed timer
-      const SEC = [['Beginner', '3:00'], ['Explorer', '7:00'], ['Skilled', '12:00'], ['Pro', '18:00'], ['Advanced', '25:00'], ['Expert', '33:00'], ['Master', '42:00'], ['Legend', '56:00']];
-      for (const i of [0, 24, 25, 99, 174, 175, 199]) { await goLevel(i); const [nm, tt] = SEC[Math.floor(i / 25)];
+      const SEC = [['Beginner', '3:00'], ['Explorer', '7:00'], ['Skilled', '12:00'], ['Pro', '18:00'], ['Advanced', '25:00'], ['Expert', '33:00'], ['Master', '42:00'], ['Legend', '56:00'], ['Champion', '65:00'], ['Grandmaster', '75:00'], ['Mythic', '85:00'], ['Immortal', '95:00'], ['Titan', '105:00'], ['Celestial', '115:00'], ['Cosmic', '125:00'], ['Eternal', '135:00'], ['Divine', '145:00'], ['Infinity', '155:00'], ['Supreme', '165:00'], ['Ultimate', '175:00']];
+      ok(window.LEVELS.length === 500, '500 levels');
+      for (const i of [0, 24, 25, 99, 174, 175, 199, 200, 224, 225, 274, 275, 299, 300, 324, 325, 399, 400, 474, 475, 499]) { await goLevel(i); const [nm, tt] = SEC[Math.floor(i / 25)];
         ok(visible($('giant')) && $('cobraTime').textContent === tt, `L${i + 1}: giant asleep, ${nm} ${tt} (got ${$('cobraTime').textContent})`); }
       ok(!$('secLbl'), 'no section name on the game screen');
       // after the giant's hit the clock restarts with 50% of the section time: 3:00 → 1:30
@@ -249,7 +382,7 @@
       ok($('cobraTime').textContent === '3:00' && window.__cj.cobraState().hits === 0, `restart gives the full 3:00 again (got ${$('cobraTime').textContent})`);
       fast = true;
       $('backBtn').click(); await sleep(30); $('levelsBtn').click(); await sleep(60);
-      ok(document.querySelectorAll('#levelGrid .sec-h').length === 8, 'level list has 8 section headings');
+      ok(document.querySelectorAll('#levelGrid .sec-h').length === 20, 'level list has 20 section headings: ' + [...document.querySelectorAll('#levelGrid .sec-h b')].map(b => b.textContent).join(','));
       $('backBtn2') && $('backBtn2').click();
       $('backBtn').click();
       return { out, jsErrors: errors.slice() };
@@ -481,7 +614,11 @@
       for (let k = 0; k < steps && out.length < 10; k++) {
         const r = rnd(100);
         try {
-          if (visible($('over'))) {
+          if (visible($('shop'))) {
+            const items = [...document.querySelectorAll('#shop .shop-item, #shopVideo, #shopRestore')];
+            if (rnd(3) === 0) $('shopClose').click(); else if (rnd(6) === 0 && M) M.fire('backButton'); else if (items.length) items[rnd(items.length)].click();
+            await sleep(rnd(3) ? 30 : 400);
+          } else if (visible($('over'))) {
             if (rnd(4)) $('watchBtn').click(); else if (rnd(2)) $('overHome').click(); else if (M) M.fire('backButton');
             await sleep(rnd(3) ? 30 : 400);
           } else if ($('game').classList.contains('active') && !visible($('win')) && !visible($('how')) && !visible($('intro'))) {
@@ -496,6 +633,7 @@
             else if (r < 95) { if (M) M.fire('backButton'); else $('backBtn').click(); }
             else if (r < 96 && visible($('tutorial'))) $('skipTut').click();
             else if (r < 97 && rnd(3) === 0) window.__cj.wake();
+            else if (r < 99) { if (rnd(4) === 0) window.__cj.setHints(rnd(3)); $('hintBtn').click(); }
             else fast = !fast;
           } else if (visible($('win'))) {
             [$('nextBtn'), $('againBtn'), $('winHome')][rnd(3)].click();
@@ -504,7 +642,7 @@
           } else if (visible($('how')) || visible($('priv'))) {
             if (visible($('how')) && rnd(4) === 0) $('soundHow').click(); else (visible($('how')) ? $('howClose') : $('privClose')).click();
           } else if ($('home').classList.contains('active')) {
-            [$('playBtn'), $('playBtn'), $('levelsBtn'), $('howBtn'), $('privBtn'), $('soundHome')][rnd(6)].click();
+            [$('playBtn'), $('playBtn'), $('levelsBtn'), $('howBtn'), $('privBtn'), $('soundHome'), $('homeHints'), $('shopBtn')][rnd(8)].click();
           } else if ($('levels').classList.contains('active')) {
             const btns = document.querySelectorAll('#levelGrid .lvl');
             if (rnd(5) === 0) document.querySelector('#levels [data-go]').click(); else btns[rnd(Math.min(btns.length, maxUnlocked + 2))].click();
@@ -521,6 +659,8 @@
             }
           }
           const sv = JSON.parse(localStorage.getItem('cj_save') || '{}');
+          if (!window.__cj.hintState().busy && $('hintTxt').textContent !== 'Hints: ' + window.__cj.hints()) out.push(`step ${k}: hint counter shows ${$('hintTxt').textContent} but has ${window.__cj.hints()}`);
+          if (!/Hints: (\d+)/.test($('homeHints').textContent) || +RegExp.$1 !== window.__cj.hints()) out.push(`step ${k}: home chip wrong`);
           if ((sv.unlocked || 1) < maxUnlocked) out.push(`step ${k}: progress went down ${maxUnlocked} -> ${sv.unlocked}`);
           maxUnlocked = Math.max(maxUnlocked, sv.unlocked || 1);
           if (errors.length) { out.push(`step ${k}: JS error ${errors[errors.length - 1]}`); break; }
@@ -632,7 +772,7 @@
     async timeUp() {
       const out = []; const ok = (c, m) => { if (!c) out.push('FAIL ' + m); };
       const sol = await (await fetch('/tests/solutions.json')).json();
-      const SEC = [180, 420, 720, 1080, 1500, 1980, 2520, 3360], f = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      const SEC = [180, 420, 720, 1080, 1500, 1980, 2520, 3360, 3900, 4500, 5100, 5700, 6300, 6900, 7500, 8100, 8700, 9300, 9900, 10500], f = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
       const play = async () => { $('playBtn').click(); await sleep(80); for (let k = 0; k < 4 && visible($('intro')); k++) { $('introOk').click(); await sleep(20); } if (visible($('tutorial'))) $('skipTut').click(); await sleep(20); };
       if (!$('home').classList.contains('active')) { $('backBtn').click(); await sleep(30); }
       fast = true; window.__cj.noCobra = true;

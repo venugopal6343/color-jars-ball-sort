@@ -59,6 +59,33 @@
           }, A.adMs));
         }
       };
+    })(),
+    // Fake Google Play Billing. URL flags: nopay=1 (no plugin), noproducts=1 (products not created yet), payresult=cancel|pending|fail|owned
+    // Owned purchases (not consumed / still on the account) live in localStorage __mock_pay so restore can be tested across reloads.
+    NativePurchases: q.get('nopay') ? undefined : (() => {
+      const L = {}, rd = () => { try { return JSON.parse(localStorage.getItem('__mock_pay') || '[]'); } catch (e) { return []; } };
+      const wr = v => Storage.prototype.setItem.call(localStorage, '__mock_pay', JSON.stringify(v));
+      const P = M.pay = { calls: [], result: q.get('payresult') || 'ok', products: !q.get('noproducts'), owned: rd, setOwned: wr, emit: (ev, d) => (L[ev] || []).forEach(cb => cb(d)) };
+      const rec = n => P.calls.push(n);
+      const PRICES = { hints_5: '₹19.00', hints_15: '₹49.00', hints_40: '₹99.00', remove_ads: '₹149.00', noads_hints_40: '₹199.00' };
+      let n = 0;
+      return {
+        addListener(ev, cb) { (L[ev] = L[ev] || []).push(cb); return Promise.resolve({ remove() {} }); },
+        getProducts(o) { rec('getProducts:' + o.productType); return Promise.resolve({ products: P.products ? o.productIdentifiers.filter(id => PRICES[id]).map(id => ({ identifier: id, priceString: PRICES[id], title: id })) : [] }); },
+        purchaseProduct(o) {
+          rec('buy:' + o.productIdentifier + ':' + o.productType + ':' + o.isConsumable + ':' + o.autoAcknowledgePurchases);
+          return new Promise((res, rej) => setTimeout(() => {
+            if (P.result === 'cancel') return rej(Object.assign(new Error('User cancelled'), { code: 'USER_CANCELLED' }));
+            if (P.result === 'fail') return rej(new Error('Billing unavailable'));
+            if (P.result === 'owned' || rd().some(t => t.productIdentifier === o.productIdentifier)) return rej(Object.assign(new Error('Item already owned'), { code: 'ITEM_ALREADY_OWNED' }));
+            const t = { productIdentifier: o.productIdentifier, purchaseToken: 'tok' + Date.now() + '-' + (++n), transactionId: 'GPA.' + n, purchaseState: P.result === 'pending' ? '2' : '1', isAcknowledged: false };
+            wr(rd().concat([t])); res(t);
+          }, 60));
+        },
+        getPurchases(o) { rec('getPurchases:' + (o && o.productType)); return Promise.resolve({ purchases: rd() }); },
+        consumePurchase(o) { rec('consume:' + o.purchaseToken); wr(rd().filter(t => t.purchaseToken !== o.purchaseToken)); return Promise.resolve(); },
+        acknowledgePurchase(o) { rec('ack:' + o.purchaseToken); wr(rd().map(t => t.purchaseToken === o.purchaseToken ? Object.assign({}, t, { isAcknowledged: true }) : t)); return Promise.resolve(); }
+      };
     })()
   } };
   M.fire = ev => (M.listeners[ev] || []).forEach(cb => cb({ canGoBack: false }));

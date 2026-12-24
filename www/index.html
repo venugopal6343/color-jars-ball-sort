@@ -21,12 +21,14 @@
     <h1>Color <span>Jars</span></h1>
     <p>Ball Sort Puzzle</p>
   </div>
+  <button class="hint-chip home-corner" id="homeHints" aria-label="Hints and shop">💡 <span class="hc-txt">Hints: 5</span><b class="hc-plus">+</b></button>
   <div class="home-actions">
     <button class="btn primary big" id="playBtn">▶ Play <small id="playLevel">Level 1</small></button>
     <button class="btn glass" id="levelsBtn">Levels</button>
+    <button class="btn glass" id="shopBtn">🛍️ Shop <small class="shop-sub" id="shopSub2">Hints · Remove ads</small></button>
     <button class="btn glass" id="howBtn">How to play</button>
   </div>
-  <footer class="foot">v1.2 · <button class="link-btn" id="privBtn">Privacy</button></footer>
+  <footer class="foot">v1.3 · <button class="link-btn" id="privBtn">Privacy</button></footer>
 </section>
 
 <!-- LEVELS -->
@@ -202,6 +204,7 @@
     <button class="icon-btn snd-btn" id="soundGame" aria-label="Sound on or off">🔊</button>
   </div>
   <div id="board"></div>
+  <div id="hintBar"><button class="hint-btn" id="hintBtn" aria-label="Hint">💡 <span id="hintTxt">Hints: 5</span></button></div>
   <div id="burn"></div>
   <div id="fly"></div>
   <!-- tutorial -->
@@ -247,6 +250,22 @@
   </div>
 </div>
 
+<!-- SHOP -->
+<div id="shop" class="overlay hidden">
+  <div class="win-card how shop-card">
+    <h2 id="shopTitle">Shop</h2>
+    <p class="shop-have" id="shopHave">You have <b>💡 5</b> hints</p>
+    <button class="shop-item free" id="shopVideo"><span class="si-ic">🎬</span><span class="si-txt"><b>Watch a video</b><small id="shopVideoSub">Free · up to 3 a day</small></span><span class="si-price">+1 FREE</span></button>
+    <div class="shop-h">Hint packs</div>
+    <div id="shopHints"></div>
+    <div class="shop-h">No ads</div>
+    <div id="shopAds"></div>
+    <p class="muted small">Remove Ads is a one-time payment for life: it stays with your Google account and comes back after a reinstall (Restore purchases). Hints are saved on this phone and in your Android backup. Payments are handled by Google Play.</p>
+    <button class="btn link" id="shopRestore">Restore purchases</button>
+    <button class="btn primary" id="shopClose">Close</button>
+  </div>
+</div>
+
 <!-- HOW TO -->
 <div id="how" class="overlay hidden">
   <div class="win-card how">
@@ -261,6 +280,7 @@
       <li>After his hit the clock starts again with <b>half the time (50%)</b>.</li>
       <li>If that runs out too, <b>time is up</b>. Watch a short ad to keep this board and get another 50%, or go Home and start the level again.</li>
       <li>↩ Undo takes back a move. 🔄 Restart starts the level again with the full time.</li>
+      <li>💡 <b>Hint</b> shows a good next move. Everyone gets 5 free hints; get more in the 🛍️ Shop (or watch a short video for 1 free hint).</li>
     </ol>
     <button class="btn glass" id="soundHow">🔊 Sound: on</button>
     <button class="btn primary" id="howClose">Got it</button>
@@ -271,10 +291,11 @@
 <div id="priv" class="overlay hidden">
   <div class="win-card how priv-card">
     <h2>Privacy Policy</h2>
-    <p class="muted">Color Jars – Ball Sort Puzzle · Last updated 3 December 2026</p>
+    <p class="muted">Color Jars – Ball Sort Puzzle · Last updated 18 December 2026</p>
     <p>Color Jars has no accounts and never asks for your name, email or other personal details. The developer does not collect or sell personal information.</p>
     <p><b>Ads.</b> The game shows ads from Google AdMob: a banner below the jars while you play, a full-screen ad after every 5 finished levels, and a video you can choose to watch for more time. To show and measure ads, Google may collect your device's advertising ID, IP address, and information about your device and the ads you see and tap. Where the law requires it (for example in the UK and EU), the app asks for your consent first. You can reset or delete your advertising ID in your phone's settings. How Google uses this data: policies.google.com/technologies/partner-sites</p>
-    <p><b>Game progress</b> (unlocked and completed levels, tutorial, sound setting and a count of finished levels for ads) is saved on your device. If you have turned on Android backup, Android may include it in your own Google backup; the developer never receives it. Uninstalling the app or clearing its data deletes it.</p>
+    <p><b>Purchases.</b> Hints and Remove Ads are sold through Google Play. Google handles the payment; the developer never sees your card or payment details. The app keeps the purchase receipt on your device to give you what you bought. Remove Ads turns off the banner and full-screen ads for life and stays with your Google account, so it comes back after reinstalling the app; videos you choose to watch for more time or a free hint still show.</p>
+    <p><b>Game progress</b> (unlocked and completed levels, tutorial, sound setting, hints left, purchases and a count of finished levels for ads) is saved on your device. If you have turned on Android backup, Android may include it in your own Google backup; the developer never receives it. Uninstalling the app or clearing its data deletes it.</p>
     <p>The app is not directed at children under 13.</p>
     <p>Full policy: sites.google.com/view/colorjars-privacy</p>
     <p>Questions? Contact the developer using the email address shown on the Color Jars page in Google Play.</p>
@@ -284,6 +305,7 @@
 </div>
 
 <div id="toast"></div>
+<script src="testbuild.js"></script>
 <script src="levels.js"></script>
 <script src="game.js"></script>
 </body>

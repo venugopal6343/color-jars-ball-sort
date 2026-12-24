@@ -9,7 +9,10 @@ const isGiant = () => true;
 // 25 levels per section; every section has one fixed timer, longer as levels get harder
 const SECTIONS = [
   { name: 'Beginner', secs: 180 }, { name: 'Explorer', secs: 420 }, { name: 'Skilled', secs: 720 }, { name: 'Pro', secs: 1080 },
-  { name: 'Advanced', secs: 1500 }, { name: 'Expert', secs: 1980 }, { name: 'Master', secs: 2520 }, { name: 'Legend', secs: 3360 }
+  { name: 'Advanced', secs: 1500 }, { name: 'Expert', secs: 1980 }, { name: 'Master', secs: 2520 }, { name: 'Legend', secs: 3360 },
+  { name: 'Champion', secs: 3900 }, { name: 'Grandmaster', secs: 4500 }, { name: 'Mythic', secs: 5100 }, { name: 'Immortal', secs: 5700 },
+  { name: 'Titan', secs: 6300 }, { name: 'Celestial', secs: 6900 }, { name: 'Cosmic', secs: 7500 }, { name: 'Eternal', secs: 8100 },
+  { name: 'Divine', secs: 8700 }, { name: 'Infinity', secs: 9300 }, { name: 'Supreme', secs: 9900 }, { name: 'Ultimate', secs: 10500 }
 ];
 const secOf = i => SECTIONS[Math.min(SECTIONS.length - 1, Math.floor(i / 25))];
 const rnd = n => Math.floor(Math.random() * n);
@@ -21,6 +24,8 @@ const hook = window.__cj = { noCobra: false };
 // Progress is kept in two places: WebView storage (instant) and Android's own
 // app preferences (survives WebView resets, included in Android backup).
 const KEY = 'cj_save';
+const FREE_HINTS = 5; // every player gets 5 free hints for life
+const VIDEO_HINTS = 1; // free hints a day for watching a video (owner, 2026-12-20: 1, so the packs keep their value)
 const Prefs = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Preferences;
 const countOf = js => { const m = {}; js.forEach(j => j.forEach(c => { m[c] = (m[c] || 0) + 1; })); return JSON.stringify(Object.keys(m).sort().map(k => k + ':' + m[k])); };
 function validPlay(p) {
@@ -32,10 +37,11 @@ function validPlay(p) {
 }
 const validHid = (v, j) => Array.isArray(v) && v.length === j.length && v.every((x, k) => Array.isArray(x) && x.length === j[k].length);
 function clean(s) {
-  const o = { unlocked: 1, done: {}, sound: true, tutorialDone: false, play: null, seen: {}, giantDay: '', adWins: 0 };
+  const o = { unlocked: 1, done: {}, sound: true, tutorialDone: false, play: null, seen: {}, giantDay: '', adWins: 0, hints: FREE_HINTS, noAds: false, tok: [], hintAdDay: '', hintAds: 0 };
   if (!s || typeof s !== 'object' || Array.isArray(s)) return o;
   const u = parseInt(s.unlocked, 10);
   o.unlocked = u >= 1 ? Math.min(u, LEVELS.length) : 1;
+  if (window.CJ_TEST) o.unlocked = LEVELS.length; // phone TEST build only: all levels open for checking
   const d = (s.done && typeof s.done === 'object') ? s.done : (s.stars && typeof s.stars === 'object') ? s.stars : {};
   Object.keys(d).forEach(k => { const n = Number(k); if (Number.isInteger(n) && n >= 0 && n < LEVELS.length && d[k]) o.done[n] = 1; });
   Object.keys(o.done).forEach(k => { o.unlocked = Math.max(o.unlocked, Math.min(LEVELS.length, Number(k) + 2)); });
@@ -46,6 +52,10 @@ function clean(s) {
   if (s.seen && typeof s.seen === 'object') ['cobra', 'giant', 'match', 'mystery'].forEach(k => { if (s.seen[k]) o.seen[k] = 1; });
   if (typeof s.giantDay === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s.giantDay)) o.giantDay = s.giantDay;
   if (Number.isInteger(s.adWins) && s.adWins > 0) o.adWins = Math.min(s.adWins, 99);
+  if (Number.isInteger(s.hints) && s.hints >= 0) o.hints = Math.min(s.hints, 99999);
+  o.noAds = s.noAds === true;
+  if (Array.isArray(s.tok)) o.tok = s.tok.filter(t => typeof t === 'string' && t.length < 400).slice(-60);
+  if (typeof s.hintAdDay === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s.hintAdDay)) { o.hintAdDay = s.hintAdDay; if (Number.isInteger(s.hintAds) && s.hintAds > 0) o.hintAds = Math.min(s.hintAds, 9); }
   return o;
 }
 function parse(txt) { try { return JSON.parse(txt); } catch (e) { return null; } }
@@ -68,10 +78,12 @@ if (Prefs) {
       Object.keys(n.seen).forEach(k => { save.seen[k] = 1; });
       if (n.giantDay > (save.giantDay || '')) save.giantDay = n.giantDay;
       save.tutorialDone = save.tutorialDone || n.tutorialDone;
-      if (localTxt === null) { save.sound = n.sound; if (!save.play) save.play = n.play; }
+      save.noAds = save.noAds || n.noAds;
+      n.tok.forEach(t => { if (!save.tok.includes(t)) save.tok.push(t); });
+      if (localTxt === null) { save.sound = n.sound; if (!save.play) save.play = n.play; save.hints = n.hints; save.hintAdDay = n.hintAdDay; save.hintAds = n.hintAds; }
       persist();
       if (JSON.stringify(save) !== before) {
-        syncSound();
+        syncSound(); syncHints(); if (save.noAds) adBanner(false);
         if ($('home').classList.contains('active')) refreshHome();
         if ($('levels').classList.contains('active')) buildGrid();
       }
@@ -147,7 +159,9 @@ function syncSound() { $('soundHome').textContent = $('soundGame').textContent =
 // Interstitial: after every 5 finished levels, only when leaving the win popup (a natural break), at least 90 s apart.
 // Rewarded video: only when the player chooses "Watch ad" after time runs out; the reward is given only when Google says it was earned.
 const AdMob = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AdMob;
-const AD_IDS = { banner: 'ca-app-pub-2016727853087707/2600902043', inter: 'ca-app-pub-2016727853087707/5777729727', reward: 'ca-app-pub-2016727853087707/3264528283' };
+const AD_IDS = window.CJ_TEST
+  ? { banner: 'ca-app-pub-3940256099942544/9214589741', inter: 'ca-app-pub-3940256099942544/1033173712', reward: 'ca-app-pub-3940256099942544/5224354917' } // Google's test ads (phone test build)
+  : { banner: 'ca-app-pub-2016727853087707/2600902043', inter: 'ca-app-pub-2016727853087707/5777729727', reward: 'ca-app-pub-2016727853087707/3264528283' };
 const ads = { ready: false, initing: false, banner: 0, want: false, h: 0, cssH: -1, inter: 0, interAt: 0, reward: 0, rewardAt: 0, showing: false, lastFull: 0, asking: false, privacy: false };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const adCall = (fn, o) => { try { return Promise.resolve(o === undefined ? AdMob[fn]() : AdMob[fn](o)); } catch (e) { return Promise.reject(e); } };
@@ -158,7 +172,7 @@ function setAdH(h) {
   relayoutNow();
 }
 function adBanner(on) {
-  ads.want = on;
+  ads.want = on = on && !save.noAds;
   if (!AdMob || !ads.ready) return;
   if (on) {
     if (!ads.banner) { ads.banner = 1; adCall('showBanner', { adId: AD_IDS.banner, adSize: 'ADAPTIVE_BANNER', position: 'BOTTOM_CENTER', margin: 0 }).catch(() => { ads.banner = 0; }); }
@@ -166,7 +180,7 @@ function adBanner(on) {
   } else if (ads.banner === 1) { ads.banner = 2; adCall('hideBanner').catch(() => {}); setAdH(0); }
 }
 function adPrepInter() {
-  if (!ads.ready || ads.inter) return;
+  if (!ads.ready || ads.inter || save.noAds) return;
   ads.inter = 1; adCall('prepareInterstitial', { adId: AD_IDS.inter }).then(() => { ads.inter = 2; ads.interAt = Date.now(); }, () => { ads.inter = 0; });
 }
 function adPrepReward() {
@@ -183,7 +197,7 @@ function adFull(on) {
 }
 // called when the player leaves the win popup
 function adMaybeInter() {
-  if (!AdMob || !ads.ready || save.adWins < 5 || ads.showing || Date.now() - ads.lastFull < 90000) return;
+  if (!AdMob || !ads.ready || save.noAds || save.adWins < 5 || ads.showing || Date.now() - ads.lastFull < 90000) return;
   if (ads.inter !== 2 || Date.now() - ads.interAt > 55 * 60000) { if (ads.inter === 2) ads.inter = 0; adPrepInter(); return; }
   ads.inter = 0; save.adWins = 0; persist();
   adFull(true); adCall('showInterstitial').catch(() => adFull(false));
@@ -237,6 +251,252 @@ $('adPrivacy').onclick = () => {
 hook.ads = () => ({ ready: ads.ready, banner: ads.banner, h: ads.h, cssH: ads.cssH, inter: ads.inter, reward: ads.reward, showing: ads.showing, wins: save.adWins, privacy: ads.privacy });
 hook.adGap = ms => { ads.lastFull = Date.now() - 90000 + (ms || 0); };
 
+// ---------- hints ----------
+// Best-first search from the current board (same rules as the game). Runs in a Web Worker so the
+// game never freezes. Returns {move:[from,to]}, {none:1} (no way to finish from here) or {gaveUp:1}.
+function hintSolve(jars, cap, strict, budget) {
+  const done = s => s.every(j => !j.length || (j.length === cap && j.every(c => c === j[0])));
+  const h = s => { let m = 0; for (const j of s) { let k = 1; while (k < j.length && j[k] === j[0]) k++; m += j.length - k; } return m; };
+  const key = s => s.map(j => j.join(',')).sort().join('|');
+  const heap = [];
+  const push = n => { heap.push(n); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p].f <= heap[i].f) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const t = heap[0], l = heap.pop(); if (heap.length) { heap[0] = l; let i = 0; for (;;) { const a = 2 * i + 1, b = a + 1; let m = i; if (a < heap.length && heap[a].f < heap[m].f) m = a; if (b < heap.length && heap[b].f < heap[m].f) m = b; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return t; };
+  if (done(jars)) return { none: 1 };
+  const seen = new Map();
+  push({ s: jars, g: 0, f: h(jars), first: null }); seen.set(key(jars), 0);
+  let n = 0;
+  while (heap.length) {
+    if (n++ >= budget) return { gaveUp: 1 };
+    const { s, g, first } = pop();
+    if (done(s)) return { move: first };
+    for (let a = 0; a < s.length; a++) {
+      const A = s[a]; if (!A.length) continue;
+      const uni = A.every(c => c === A[0]);
+      if (uni && A.length === cap) continue;
+      const tp = A[A.length - 1];
+      for (let b = 0; b < s.length; b++) {
+        const B = s[b];
+        if (a === b || B.length >= cap) continue;
+        if (!B.length && uni) continue;
+        if (strict && B.length && B[B.length - 1] !== tp) continue;
+        const t = s.map(j => j.slice()); t[b].push(t[a].pop());
+        const k = key(t), g2 = g + 1;
+        if (seen.has(k) && seen.get(k) <= g2) continue;
+        seen.set(k, g2); push({ s: t, g: g2, f: g2 * 0.5 + h(t) * 1.5, first: first || [a, b] });
+      }
+    }
+  }
+  return { none: 1 };
+}
+const HINT_BUDGET = 150000;
+let hintWorker = null, hintWorkerOk = true;
+function solveHint(js, cap, strict) {
+  const args = [js.map(j => j.slice()), cap, strict, HINT_BUDGET];
+  if (hintWorkerOk && typeof Worker === 'function' && window.Blob && window.URL && URL.createObjectURL) {
+    try {
+      if (!hintWorker) hintWorker = new Worker(URL.createObjectURL(new Blob(['const hintSolve=' + hintSolve.toString() + ';onmessage=e=>postMessage(hintSolve.apply(null,e.data));'], { type: 'text/javascript' })));
+      const w = hintWorker;
+      return new Promise(res => {
+        const end = r => { clearTimeout(t); w.onmessage = w.onerror = null; res(r); };
+        const t = setTimeout(() => { try { w.terminate(); } catch (e) {} hintWorker = null; end({ gaveUp: 1 }); }, 15000);
+        w.onmessage = e => end(e.data || { gaveUp: 1 });
+        w.onerror = e => { if (e && e.preventDefault) e.preventDefault(); hintWorkerOk = false; hintWorker = null; end(hintSolve.apply(null, args)); };
+        w.postMessage(args);
+      });
+    } catch (e) { hintWorkerOk = false; hintWorker = null; }
+  }
+  return new Promise(res => setTimeout(() => res(hintSolve.apply(null, args)), 30));
+}
+const hint = { sig: '', a: -1, b: -1, busy: false };
+const boardSig = () => lvl + ':' + JSON.stringify(jars);
+const hintOn = () => hint.a >= 0 && hint.sig === boardSig();
+// Two steps, one arrow: first the arrow sits on the jar to take the ball FROM; once that ball is picked up,
+// the arrow jumps to the jar to drop it IN. The other hint jar keeps a soft outline so the player sees both.
+const ARROW_SVG = '<svg viewBox="0 0 40 50" aria-hidden="true"><path d="M12 3h16v21h10L20 47 2 24h10z" fill="currentColor" stroke="#05262b" stroke-width="3" stroke-linejoin="round"/></svg>';
+function paintHint(picked = sel === hint.a) {
+  document.querySelectorAll('#board .hint-arrow').forEach(e => e.remove());
+  jarEls.forEach(el => el.classList.remove('hint-from', 'hint-to', 'hint-now'));
+  if (!hintOn() || !jarEls[hint.a] || !jarEls[hint.b]) return;
+  const now = picked ? hint.b : hint.a;
+  jarEls[hint.a].classList.add('hint-from'); jarEls[hint.b].classList.add('hint-to'); jarEls[now].classList.add('hint-now');
+  const ar = document.createElement('i'); ar.className = 'hint-arrow ' + (picked ? 'drop' : 'take');
+  ar.innerHTML = ARROW_SVG + '<b>' + (picked ? 'DROP' : 'TAKE') + '</b>';
+  jarEls[now].insertBefore(ar, jarEls[now].firstChild); // balls stay the last children (moves use lastElementChild)
+  fitHintArrow(ar, jarEls[now]);
+}
+// The arrow sits above its jar. In a lower row the gap to the jar above is small: then the label goes beside the
+// arrow and the arrow shrinks so that, even at the top of its bounce, it never covers the jar (and balls) above.
+function fitHintArrow(ar, jarEl) {
+  const jr = jarEl.getBoundingClientRect(), cx = jr.left + jr.width / 2, reach = Math.max(jr.width, ballPx * 3);
+  let above = -Infinity;
+  jarEls.forEach(el => {
+    if (el === jarEl) return;
+    const r = el.getBoundingClientRect();
+    if (r.bottom <= jr.top + 1 && r.right > cx - reach && r.left < cx + reach) above = Math.max(above, r.bottom);
+  });
+  if (above === -Infinity) return; // top row: full size, room above the board
+  const space = jr.top - above, font = Math.max(9, ballPx * .26), label = font * 1.3 + 4, big = Math.max(32, ballPx * 1.05);
+  if (label + big * 1.25 + 4 + 10 <= space - 2) return;
+  const hb = 4, w = Math.max(14, Math.min(big, (space - 4 - hb - 3) / 1.25));
+  ar.classList.add('side'); ar.style.width = 'auto'; ar.style.setProperty('--aw', w + 'px'); ar.style.setProperty('--hb', hb + 'px');
+}
+function syncHints() {
+  const n = save.hints, z = n <= 0;
+  $('hintTxt').textContent = hint.busy ? 'Thinking…' : 'Hints: ' + Math.max(0, n);
+  const b = $('hintBtn'); b.classList.toggle('zero', z && !hint.busy); b.classList.toggle('wait', hint.busy);
+  const c = $('homeHints'); c.querySelector('.hc-txt').textContent = 'Hints: ' + Math.max(0, n); c.classList.toggle('zero', z);
+  const hv = $('shopHave'); hv.innerHTML = 'You have <b>💡 ' + Math.max(0, n) + '</b> ' + (n === 1 ? 'hint' : 'hints'); hv.classList.toggle('zero', z);
+}
+function nudge(el) { el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge'); }
+async function useHint() {
+  if (busy || won || cobra.attack || cobra.over || hint.busy || introOpen() || howOpen() || shopOpen() || (tut.active && tut.step < TUT.length)) return;
+  actx(); sfx.click();
+  if (save.hints <= 0) { openShop(true); return; }
+  if (hintOn()) { nudge($('hintBtn')); toast(sel === hint.a ? 'Now drop it in the jar with the arrow' : 'Take the top ball from the jar with the arrow', 1600); return; }
+  if (sel >= 0) { markSel(sel, false); sel = -1; }
+  hint.busy = true; syncHints();
+  const g0 = gen, s0 = boardSig();
+  const r = await solveHint(jars, CAP, STRICT);
+  hint.busy = false; syncHints();
+  if (g0 !== gen || s0 !== boardSig() || won || !$('game').classList.contains('active')) return; // board changed meanwhile: no hint used
+  if (r && r.move) {
+    save.hints = Math.max(0, save.hints - 1); persist();
+    hint.sig = s0; hint.a = r.move[0]; hint.b = r.move[1];
+    if (sel >= 0) { markSel(sel, false); sel = -1; }
+    render(); syncHints(); sfx.pick();
+    toast(save.hints ? `💡 Hint used · ${save.hints} left` : '💡 That was your last hint', 1400);
+  } else if (r && r.none) { sfx.buzz(); toast('No way to finish from here — tap ↩ Undo a few times. No hint used.', 2600); }
+  else toast('Could not find a hint right now. No hint used.', 1800);
+}
+$('hintBtn').onclick = useHint;
+hook.hints = () => save.hints;
+hook.setHints = n => { save.hints = n; persist(); syncHints(); };
+hook.hintState = () => ({ a: hint.a, b: hint.b, on: hintOn(), busy: hint.busy });
+hook.hintSolve = (j, c, st, bud) => hintSolve(j, c, st, bud || HINT_BUDGET);
+
+// ---------- shop (Google Play Billing) ----------
+// Product ids must match the in-app products created in Play Console.
+// The phone TEST build (sideloaded, own app id) has no Play products: its shop gives items free so the screens can be tried.
+const Pay = window.CJ_TEST ? null : window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.NativePurchases;
+const SKU = {
+  hints_5: { hints: 5, ic: '💡', title: '5 Hints', sub: 'A little help', price: '₹19' },
+  hints_15: { hints: 15, ic: '💡', title: '15 Hints', sub: 'Most popular pack', price: '₹49', tag: 'POPULAR', cls: 'hot' },
+  hints_40: { hints: 40, ic: '🧠', title: '40 Hints', sub: 'Lowest price per hint', price: '₹99', tag: 'BEST VALUE', cls: 'hot' },
+  remove_ads: { noAds: true, ic: '🚫', title: 'Remove Ads', sub: 'Lifetime · no banner, no full-screen ads', price: '₹149' },
+  noads_hints_40: { noAds: true, hints: 40, ic: '👑', title: 'No Ads + 40 Hints', sub: 'Lifetime no ads + 40 hints', price: '₹199', tag: 'BEST DEAL', cls: 'gold' }
+};
+const isPack = id => id.indexOf('hints_') === 0;
+const shop = { prices: {}, loaded: false, loading: false, buying: '', fromHint: false };
+const shopOpen = () => !$('shop').classList.contains('hidden');
+function shopItem(id) {
+  const k = SKU[id], b = document.createElement('button');
+  const price = Pay ? shop.prices[id] : k.price; // real local prices come from Google Play
+  b.className = 'shop-item ' + (k.cls || '') + (price ? '' : ' na'); b.dataset.id = id;
+  b.innerHTML = (k.tag ? `<span class="si-tag">${k.tag}</span>` : '') + `<span class="si-ic">${k.ic}</span><span class="si-txt"><b>${k.title}</b><small>${k.sub}</small></span><span class="si-price">${shop.buying === id ? '…' : price || (shop.loading ? '…' : 'Soon')}</span>`;
+  b.disabled = !!shop.buying;
+  b.onclick = () => buy(id);
+  return b;
+}
+function renderShop() {
+  syncHints();
+  $('shopTitle').textContent = shop.fromHint && save.hints <= 0 ? 'Out of hints! 💡' : 'Shop';
+  const h = $('shopHints'); h.innerHTML = ''; ['hints_5', 'hints_15', 'hints_40'].forEach(id => h.appendChild(shopItem(id)));
+  const a = $('shopAds'); a.innerHTML = '';
+  if (save.noAds) a.innerHTML = '<div class="shop-owned">✓ Ads removed — thank you! ❤️</div>';
+  else ['remove_ads', 'noads_hints_40'].forEach(id => a.appendChild(shopItem(id)));
+  const d = today(), used = save.hintAdDay === d ? save.hintAds : 0;
+  const v = $('shopVideo'); v.disabled = ads.asking || !!shop.buying;
+  $('shopVideoSub').textContent = ads.asking ? 'Loading video…' : used >= VIDEO_HINTS ? 'Come back tomorrow for another' : VIDEO_HINTS === 1 ? 'Free · 1 a day' : `Free · ${VIDEO_HINTS - used} left today`;
+}
+function openShop(fromHint) {
+  shop.fromHint = !!fromHint;
+  if (sel >= 0 && !busy) { markSel(sel, false); sel = -1; }
+  loadPrices(); renderShop();
+  $('shop').classList.remove('hidden'); $('shop').scrollTop = 0;
+}
+function closeShop() { $('shop').classList.add('hidden'); }
+$('shopClose').onclick = () => { sfx.click(); closeShop(); };
+$('homeHints').onclick = () => { actx(); sfx.click(); openShop(false); };
+$('shopBtn').onclick = () => { actx(); sfx.click(); openShop(false); };
+function loadPrices() {
+  if (!Pay || shop.loaded || shop.loading) return;
+  shop.loading = true;
+  Promise.resolve().then(() => Pay.getProducts({ productIdentifiers: Object.keys(SKU), productType: 'inapp' })).then(r => {
+    ((r && r.products) || []).forEach(p => { if (p && SKU[p.identifier] && p.priceString) shop.prices[p.identifier] = p.priceString; });
+    shop.loaded = Object.keys(shop.prices).length > 0;
+  }).catch(() => {}).then(() => { shop.loading = false; if (shopOpen()) renderShop(); });
+}
+// gives what was bought; a purchase token is only ever used once
+function grant(id, token) {
+  const k = SKU[id]; if (!k) return false;
+  if (token) { if (save.tok.includes(token)) return false; save.tok.push(token); if (save.tok.length > 60) save.tok.shift(); }
+  if (k.hints) save.hints = Math.min(99999, save.hints + k.hints);
+  if (k.noAds) { save.noAds = true; adBanner(false); }
+  persist(); syncHints(); if (shopOpen()) renderShop();
+  return true;
+}
+function finishTx(t) {
+  const tok = t.purchaseToken || t.transactionId; if (!Pay || !tok) return;
+  const p = isPack(t.productIdentifier) ? Pay.consumePurchase({ purchaseToken: tok }) : (t.isAcknowledged ? null : Pay.acknowledgePurchase({ purchaseToken: tok }));
+  if (p && p.catch) p.catch(() => {});
+}
+function handleTx(t) {
+  if (!t || !SKU[t.productIdentifier]) return;
+  if (t.purchaseState !== undefined && String(t.purchaseState) !== '1') { toast('Payment pending — you get it as soon as Google Play confirms', 2400); return; }
+  const k = SKU[t.productIdentifier];
+  if (grant(t.productIdentifier, t.purchaseToken || t.transactionId)) {
+    sfx.done();
+    toast(k.noAds && k.hints ? `👑 Ads removed + ${k.hints} hints!` : k.noAds ? '🚫 Ads removed — enjoy!' : `💡 +${k.hints} hints!`, 2000);
+  }
+  finishTx(t);
+}
+async function buy(id) {
+  if (shop.buying || ads.asking) return;
+  sfx.click();
+  if (!Pay) { if (hook.fakePay) { handleTx({ productIdentifier: id, purchaseToken: 'test-' + Date.now() + '-' + Math.random(), purchaseState: '1' }); } else toast('Purchases work in the Google Play app', 1600); return; }
+  if (!shop.prices[id]) { loadPrices(); toast('Not available right now — please try again later', 1800); return; }
+  shop.buying = id; renderShop();
+  try {
+    const t = await Pay.purchaseProduct({ productIdentifier: id, productType: 'inapp', quantity: 1, isConsumable: false, autoAcknowledgePurchases: false });
+    handleTx(t);
+  } catch (e) {
+    const m = String((e && (e.code || e.message)) || '');
+    if (/own/i.test(m)) restorePurchases(true); else if (!/cancel/i.test(m)) toast('Purchase not completed', 1500);
+  }
+  shop.buying = ''; if (shopOpen()) renderShop();
+}
+// picks up purchases made earlier, on another device, or that were pending
+function restorePurchases(say) {
+  if (!Pay) { if (say) toast('Purchases work in the Google Play app', 1600); return; }
+  Promise.resolve().then(() => Pay.getPurchases({ productType: 'inapp' })).then(r => {
+    const list = (r && r.purchases) || [];
+    const had = JSON.stringify([save.hints, save.noAds]);
+    list.forEach(handleTx);
+    if (say && JSON.stringify([save.hints, save.noAds]) === had) toast(save.noAds ? 'All purchases are restored ✓' : 'No purchases to restore', 1600);
+  }).catch(() => { if (say) toast('Could not reach Google Play', 1600); });
+}
+$('shopRestore').onclick = () => { sfx.click(); restorePurchases(true); };
+$('shopVideo').onclick = async () => {
+  if (ads.asking || shop.buying) return;
+  sfx.click();
+  const d = today(); if (save.hintAdDay !== d) { save.hintAdDay = d; save.hintAds = 0; }
+  if (save.hintAds >= VIDEO_HINTS) { toast('Free video hints used for today — come back tomorrow', 1800); return; }
+  ads.asking = true; renderShop();
+  const r = await adReward();
+  ads.asking = false;
+  if (r === 'ok') { save.hintAds++; save.hints = Math.min(99999, save.hints + 1); persist(); sfx.done(); toast('💡 +1 hint!', 1400); }
+  else if (r === 'cancel') toast('Watch the whole video to get the hint', 1500);
+  else toast('No video right now — please try again later', 1600);
+  renderShop();
+};
+if (Pay) {
+  try { const p = Pay.addListener('transactionUpdated', t => handleTx(t)); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+}
+hook.fakePay = !!window.CJ_TEST;
+if (window.CJ_TEST) document.querySelector('.foot').insertAdjacentHTML('afterbegin', '<b style="color:#ffd23f">TEST build · </b>');
+hook.buy = id => buy(id);
+hook.shopState = () => ({ open: shopOpen(), noAds: save.noAds, hints: save.hints, items: [...document.querySelectorAll('#shop .shop-item')].map(b => b.dataset.id || 'video') });
+
 // ---------- screens ----------
 let gen = 0, winT = 0;
 function show(id) {
@@ -249,7 +509,7 @@ function show(id) {
 }
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { sfx.click(); show(b.dataset.go); });
 const LOCK = '<svg class="lock" viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><rect x="4" y="10" width="16" height="12" rx="3" fill="currentColor"/><circle cx="12" cy="16" r="1.8" fill="#2a1a5e"/></svg>';
-function refreshHome() { $('playLevel').textContent = 'Level ' + Math.min(save.unlocked, LEVELS.length); }
+function refreshHome() { $('playLevel').textContent = 'Level ' + Math.min(save.unlocked, LEVELS.length); syncHints(); }
 $('playBtn').onclick = () => { actx(); sfx.click(); startLevel(Math.min(save.unlocked, LEVELS.length) - 1, true); };
 $('levelsBtn').onclick = () => { sfx.click(); show('levels'); };
 $('howBtn').onclick = () => { sfx.click(); $('how').classList.remove('hidden'); };
@@ -261,7 +521,7 @@ $('backBtn').onclick = () => { sfx.click(); hideTut(); $('intro').classList.add(
 function buildGrid() {
   const g = $('levelGrid'); g.innerHTML = '';
   LEVELS.forEach((L, i) => {
-    if (i % 25 === 0) { const hd = document.createElement('div'); hd.className = 'sec-h'; hd.dataset.s = Math.min(7, i / 25); hd.innerHTML = `<b>${secOf(i).name}</b><span>Levels ${i + 1}–${Math.min(LEVELS.length, i + 25)} · ⏰ ${fmt(secOf(i).secs * 1000)}</span>`; g.appendChild(hd); }
+    if (i % 25 === 0) { const hd = document.createElement('div'); hd.className = 'sec-h'; hd.dataset.s = Math.min(SECTIONS.length - 1, i / 25); hd.innerHTML = `<b>${secOf(i).name}</b><span>Levels ${i + 1}–${Math.min(LEVELS.length, i + 25)} · ⏰ ${fmt(secOf(i).secs * 1000)}</span>`; g.appendChild(hd); }
     const b = document.createElement('button');
     const open = i < save.unlocked, ok = !!save.done[i];
     const cur = open && !ok && i === Math.min(save.unlocked, LEVELS.length) - 1;
@@ -385,12 +645,14 @@ function render() {
     row.appendChild(el); jarEls.push(el);
   });
   if (sel >= 0) markSel(sel, true);
+  paintHint();
 }
 
 function markSel(i, on) {
   const el = jarEls[i]; if (!el) return;
   el.classList.toggle('selected', on);
   const t = el.lastElementChild; if (t && t.classList.contains('ball')) t.classList.toggle('lift', on);
+  if (hintOn()) paintHint(on && i === hint.a); // the hint arrow follows the picked-up ball
 }
 
 function keepBoard() { save.play = { l: lvl, j: jars.map(j => j.slice()), h: hist.map(m => m.slice()), m: moves, v: hid.map(x => x.map(b => b ? 1 : 0)) }; keepTimer(); persist(); }
@@ -413,7 +675,7 @@ function bad(i, msg) {
 }
 
 function tap(i) {
-  if (busy || won || cobra.attack || cobra.over || introOpen() || howOpen()) return;
+  if (busy || won || cobra.attack || cobra.over || introOpen() || howOpen() || shopOpen() || hint.busy) return;
   actx();
   if (tut.active && tut.step < TUT.length && i !== TUT[tut.step].jar) return;
   if (sel === -1) {
@@ -568,7 +830,7 @@ function cobraTimerReset() {
 function cobraTimerStop() { clearInterval(cobra.iv); }
 function cobraTick() {
   const now = Date.now(), dt = Math.min(1000, now - cobra.last); cobra.last = now;
-  const paused = !$('game').classList.contains('active') || won || cobra.attack || cobra.over || introOpen() || howOpen() || ads.showing || document.hidden || tut.active || hook.noCobra;
+  const paused = !$('game').classList.contains('active') || won || cobra.attack || cobra.over || introOpen() || howOpen() || ads.showing || shopOpen() || document.hidden || tut.active || hook.noCobra;
   if (paused) return;
   cobra.left -= dt;
   $('cobraTime').textContent = fmt(cobra.left);
@@ -950,6 +1212,7 @@ hook.kinds = KINDS;
 hook.today = today;
 hook.forgetGiantDay = () => { save.giantDay = '2000-01-01'; };
 hook.saved = () => JSON.parse(JSON.stringify(save));
+hook.forceSave = o => { save = clean(o); persist(); syncHints(); };
 
 const BAKER = '<svg viewBox="0 0 150 170" class="baker-svg"><g class="bk-leg l"><rect x="52" y="128" width="16" height="34" rx="6" fill="#b3141f"/><ellipse cx="58" cy="164" rx="12" ry="6" fill="#222"/></g><g class="bk-leg r"><rect x="80" y="128" width="16" height="34" rx="6" fill="#b3141f"/><ellipse cx="90" cy="164" rx="12" ry="6" fill="#222"/></g><ellipse cx="74" cy="104" rx="40" ry="38" fill="#d81e2a"/><rect x="36" y="112" width="76" height="10" fill="#2a1a10"/><rect x="68" y="110" width="12" height="14" rx="2" fill="#ffd23f"/><path d="M40 82 Q74 70 108 82 L106 92 Q74 82 42 92 Z" fill="#fff"/><circle cx="74" cy="52" r="24" fill="#ffd7b5"/><path d="M48 54 Q50 92 74 96 Q98 92 100 54 Q92 70 74 70 Q56 70 48 54 Z" fill="#fff"/><path d="M62 66 Q74 60 86 66 Q80 72 74 70 Q68 72 62 66 Z" fill="#f2f2f2"/><circle cx="66" cy="48" r="2.6" fill="#222"/><circle cx="82" cy="48" r="2.6" fill="#222"/><circle cx="74" cy="56" r="4" fill="#f29a8a"/><path d="M50 40 Q56 10 92 14 Q110 18 118 34 L104 38 Q96 28 74 30 Q58 30 52 42 Z" fill="#d81e2a"/><rect x="46" y="34" width="56" height="10" rx="5" fill="#fff"/><circle cx="120" cy="36" r="7" fill="#fff"/><g class="bk-cake"><rect x="38" y="70" width="72" height="12" rx="3" fill="#c9c9d6"/><rect x="44" y="40" width="60" height="30" rx="6" fill="#ff9ec2"/><path d="M44 50 Q52 58 60 50 Q68 58 76 50 Q84 58 92 50 Q100 58 104 50 V46 H44 Z" fill="#fff"/><rect x="58" y="24" width="4" height="16" fill="#4d8bff"/><rect x="72" y="22" width="4" height="18" fill="#ffd23f"/><rect x="86" y="24" width="4" height="16" fill="#3ddc84"/><g class="flames"><ellipse cx="60" cy="20" rx="3" ry="5" fill="#ffb627"/><ellipse cx="74" cy="18" rx="3" ry="5" fill="#ffb627"/><ellipse cx="88" cy="20" rx="3" ry="5" fill="#ffb627"/></g><circle cx="52" cy="60" r="3" fill="#ff4d6d"/><circle cx="96" cy="60" r="3" fill="#ff4d6d"/><circle cx="74" cy="62" r="3" fill="#b26bff"/></g><g class="bk-arm"><circle cx="40" cy="78" r="9" fill="#fff"/><circle cx="108" cy="78" r="9" fill="#fff"/></g></svg>';
 const TROPHY = '<svg viewBox="0 0 120 140" class="trophy-svg"><path d="M30 14 H90 V44 Q90 80 60 86 Q30 80 30 44 Z" fill="#ffc83d"/><path d="M30 22 H14 Q12 50 34 58 M90 22 H106 Q108 50 86 58" fill="none" stroke="#ffc83d" stroke-width="7"/><path d="M40 20 V44 Q40 66 52 74" fill="none" stroke="#fff3b0" stroke-width="5" stroke-linecap="round" opacity=".8"/><rect x="52" y="84" width="16" height="22" fill="#e0a522"/><rect x="34" y="104" width="52" height="12" rx="3" fill="#ffc83d"/><rect x="28" y="116" width="64" height="16" rx="4" fill="#7a4a1a"/><path d="M60 30 L64 40 L75 40 L66 47 L70 58 L60 51 L50 58 L54 47 L45 40 L56 40 Z" fill="#fff"/></svg>';
@@ -1056,8 +1319,9 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 // Android back button (Capacitor App plugin)
 const App = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
 if (App) App.addListener('pause', onHide);
-if (App) App.addListener('resume', () => { if (ads.showing) setTimeout(() => adFull(false), 600); if (AdMob && !ads.ready) adsInit(); });
+if (App) App.addListener('resume', () => { if (ads.showing) setTimeout(() => adFull(false), 600); if (AdMob && !ads.ready) adsInit(); if (!shop.buying) restorePurchases(false); });
 if (App) App.addListener('backButton', () => {
+  if (shopOpen()) { if (!shop.buying && !ads.asking) closeShop(); return; }
   if (!$('priv').classList.contains('hidden')) { $('priv').classList.add('hidden'); return; }
   if (!$('how').classList.contains('hidden')) { $('how').classList.add('hidden'); return; }
   if (introOpen()) { closeIntro(); return; }
@@ -1067,5 +1331,5 @@ if (App) App.addListener('backButton', () => {
   App.exitApp();
 });
 
-syncSound(); refreshHome(); adsInit();
+syncSound(); refreshHome(); adsInit(); setTimeout(() => { restorePurchases(false); loadPrices(); }, 1500);
 })();

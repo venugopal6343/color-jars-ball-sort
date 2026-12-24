@@ -11,5 +11,5 @@ npx cap sync android
 Set-Location android
 .\gradlew.bat bundleRelease --no-daemon
 if ($LASTEXITCODE -ne 0) { Write-Host "BUILD FAILED - no bundle copied" -ForegroundColor Red; exit 1 }
-Copy-Item app\build\outputs\bundle\release\app-release.aab "$root\Projects\ColorJars\ColorJars-v1.2.1.aab" -Force
-Write-Host "AAB READY: $root\Projects\ColorJars\ColorJars-v1.2.1.aab" -ForegroundColor Green
+Copy-Item app\build\outputs\bundle\release\app-release.aab "$root\Projects\ColorJars\ColorJars-v1.3.0.aab" -Force
+Write-Host "AAB READY: $root\Projects\ColorJars\ColorJars-v1.3.0.aab" -ForegroundColor Green

@@ -483,3 +483,72 @@ body.winbg #bgWin{opacity:1}
 #watchBtn:disabled{opacity:.8}
 #overHome .home-ic{font-size:1.1em;margin-right:4px}
 @media (prefers-reduced-motion:reduce){#watchBtn.shine,#watchBtn.shine::after{animation:none}}
+
+/* ===== v1.3: hints + shop ===== */
+[data-s="8"]{--sc:#00e5ff}[data-s="9"]{--sc:#a0ff4d}[data-s="10"]{--sc:#ff9ec2}[data-s="11"]{--sc:#f5e6a8}
+:root{--hint:#2ee6d6;--hint2:#1fa8ff}
+/* home chip */
+.hint-chip{display:flex;align-items:center;gap:6px;margin:2px auto 6px;min-height:44px;padding:8px 10px 8px 16px;border-radius:999px;font-weight:800;font-size:16px;color:#05262b;
+  background:linear-gradient(135deg,var(--hint),var(--hint2));box-shadow:0 6px 18px rgba(46,230,214,.35),inset 0 2px 0 rgba(255,255,255,.4);transition:transform .12s}
+.hint-chip:active{transform:scale(.94)}
+/* home: top-left corner, same height and inset as the sound button on the right */
+.hint-chip.home-corner{position:absolute;top:calc(var(--safe-t) + 12px);left:calc(var(--safe-l) + 14px);margin:0;min-height:48px;z-index:2}
+.hint-chip .hc-plus{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.55);font-size:18px;line-height:1}
+.hint-chip.zero{background:rgba(255,255,255,.1);color:rgba(255,255,255,.55);box-shadow:none;border:1px solid var(--glass-b)}
+.hint-chip.zero .hc-plus{background:#ffb84d;color:#3a2600}
+.btn .shop-sub{display:block;font-size:12px;font-weight:600;opacity:.7}
+/* in-game hint button */
+#hintBar{flex:none;display:flex;justify-content:center;padding-top:2px}
+.hint-btn{display:flex;align-items:center;gap:6px;min-height:46px;padding:0 22px;border-radius:999px;font-weight:800;font-size:16px;color:#05262b;
+  background:linear-gradient(135deg,var(--hint),var(--hint2));box-shadow:0 6px 18px rgba(46,230,214,.35),inset 0 2px 0 rgba(255,255,255,.4);transition:transform .12s,filter .2s}
+.hint-btn:active{transform:scale(.93)}
+.hint-btn.zero{background:rgba(255,255,255,.08);color:rgba(255,255,255,.5);box-shadow:none;border:1px solid var(--glass-b);filter:grayscale(1)}
+.hint-btn.wait{filter:saturate(.4);opacity:.8}
+.hint-btn.nudge{animation:nudge .5s}
+@keyframes nudge{30%{transform:scale(1.1)}60%{transform:scale(.96)}}
+@media (max-height:600px){.hint-btn{min-height:44px;font-size:15px}}
+/* hint on the board */
+/* both hint jars get a soft outline; the jar to act on NOW glows and pulses, with the big arrow above it */
+.jar.hint-from,.jar.hint-to{box-shadow:0 0 0 2px rgba(46,230,214,.55)!important}
+.jar.hint-now{box-shadow:0 0 0 3px var(--hint),0 0 28px rgba(46,230,214,.9)!important;animation:hintNow 1s ease-in-out infinite}
+@keyframes hintNow{50%{box-shadow:0 0 0 4px var(--hint),0 0 40px rgba(46,230,214,1)}}
+.hint-arrow{position:absolute;left:50%;bottom:calc(100% + 4px);width:max(32px,calc(var(--ball) * 1.05));display:flex;flex-direction:column;align-items:center;transform:translateX(-50%);
+  font-style:normal;color:var(--hint);filter:drop-shadow(0 0 8px rgba(46,230,214,.95));pointer-events:none;z-index:6;animation:hintArrow .75s cubic-bezier(.45,0,.55,1) infinite}
+.hint-arrow svg{display:block;width:100%;height:auto;order:2}
+.hint-arrow b{order:1;margin-bottom:2px;padding:1px 6px;border-radius:7px;background:var(--hint);color:#05262b;font-size:max(9px,calc(var(--ball) * .26));font-weight:900;letter-spacing:.5px;line-height:1.3}
+.hint-arrow.drop{animation-name:hintDrop}
+/* lower rows: label beside the arrow so it fits in the gap between rows */
+.hint-arrow.side{flex-direction:row;align-items:flex-end;gap:3px;bottom:calc(100% + 3px);transform-origin:50% 100%}
+.hint-arrow.side svg{order:1;width:var(--aw);flex:none}
+.hint-arrow.side b{order:2;margin:0 0 2px}
+.hint-arrow.side,.hint-arrow.side.drop{animation-name:hintSide}
+@keyframes hintSide{0%,100%{transform:translate(calc(var(--aw) * -.5),calc(var(--hb,4px) * -1))}50%{transform:translate(calc(var(--aw) * -.5),0)}}
+@keyframes hintArrow{0%,100%{transform:translate(-50%,calc(var(--hb,10px) * -1))}50%{transform:translate(-50%,0)}}
+@keyframes hintDrop{0%{transform:translate(-50%,calc(var(--hb,10px) * -1.4)) scale(1.15);opacity:.4}40%{transform:translate(-50%,0) scale(1);opacity:1}70%{transform:translate(-50%,calc(var(--hb,10px) * -.8))}100%{transform:translate(-50%,0)}}
+/* shop */
+.shop-card{padding-top:24px}
+.shop-card h2{margin-bottom:4px}
+.shop-have{text-align:center;margin:0 0 12px;font-weight:700;color:var(--muted)}
+.shop-have b{color:var(--hint)}
+.shop-have.zero b{color:rgba(255,255,255,.55)}
+.shop-h{margin:14px 2px 6px;font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted)}
+.shop-item{position:relative;display:flex;align-items:center;gap:10px;width:100%;min-height:58px;margin:0 0 8px;padding:8px 10px 8px 12px;border-radius:16px;text-align:left;
+  background:rgba(255,255,255,.07);border:1px solid var(--glass-b);transition:transform .12s}
+.shop-item:active{transform:scale(.97)}
+.shop-item:disabled{opacity:.55}
+.shop-item.hot{border-color:rgba(46,230,214,.7);background:linear-gradient(135deg,rgba(46,230,214,.16),rgba(31,168,255,.1))}
+.shop-item.gold{border-color:rgba(255,210,63,.8);background:linear-gradient(135deg,rgba(255,210,63,.2),rgba(255,77,141,.12))}
+.shop-item.free{border-style:dashed;border-color:rgba(61,220,132,.7)}
+.si-ic{font-size:26px;width:34px;text-align:center;flex:none}
+.si-txt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2}
+.si-txt b{font-size:16px}
+.si-txt small{font-size:12px;color:var(--muted);font-weight:600}
+.si-price{flex:none;min-width:72px;padding:9px 10px;border-radius:12px;text-align:center;font-weight:800;font-size:15px;background:linear-gradient(135deg,#ff8a3d,#ff4d8d);color:#fff}
+.shop-item.free .si-price{background:var(--green);color:#063b20}
+.shop-item.na .si-price{background:rgba(255,255,255,.15);color:var(--muted);font-size:12px}
+.si-tag{position:absolute;top:-9px;right:12px;padding:2px 8px;border-radius:8px;font-size:11px;font-weight:800;letter-spacing:.5px;background:var(--hint);color:#05262b}
+.shop-item.gold .si-tag{background:#ffd23f;color:#3a2600}
+.shop-owned{padding:12px;border-radius:16px;text-align:center;font-weight:800;color:var(--green);background:rgba(61,220,132,.12);border:1px solid rgba(61,220,132,.5)}
+@media (prefers-reduced-motion:reduce){.jar.hint-now,.hint-arrow{animation:none!important}.hint-arrow.side{transform:translateX(calc(var(--aw) * -.5))}}
+/* in a level the toast sits above the hint button, never on it */
+#game.active ~ #toast,body.in-game #toast{bottom:calc(var(--safe-b) + var(--ad-h) + 84px)}
