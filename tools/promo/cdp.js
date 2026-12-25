@@ -5,7 +5,7 @@ const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 function getJSON(url) { return new Promise((res, rej) => http.get(url, r => { let d = ''; r.on('data', c => d += c); r.on('end', () => { try { res(JSON.parse(d)); } catch (e) { rej(e); } }); }).on('error', rej)); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function launch(w, h, port = 9333, prof = 'edge-promo') {
-  const proc = spawn(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--no-first-run', '--autoplay-policy=no-user-gesture-required',
+  const proc = spawn(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--no-first-run', '--disable-extensions', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--autoplay-policy=no-user-gesture-required',
     `--remote-debugging-port=${port}`, `--user-data-dir=D:\\Games-Play Store\\Cache\\${prof}`, `--window-size=${w},${h}`, 'about:blank'], { stdio: 'ignore' });
   let list; for (let i = 0; i < 200; i++) { try { list = await getJSON(`http://127.0.0.1:${port}/json/list`); if (list.find(t => t.type === 'page')) break; } catch (e) {} await sleep(200); }
   const page = list.find(t => t.type === 'page');

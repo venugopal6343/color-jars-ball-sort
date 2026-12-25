@@ -230,7 +230,7 @@
       if (!P) return { out: ['FAIL load the page as /?native=1'], jsErrors: errors.slice() };
       const C = () => P.calls.join(' ');
       if (!$('home').classList.contains('active')) { $('backBtn').click(); await sleep(30); }
-      P.setOwned([]); { const s0 = H.saved(); s0.noAds = false; s0.tok = []; s0.hints = 2; H.forceSave(s0); }
+      P.setOwned([]); { const s0 = H.saved(); s0.noAds = false; s0.tok = []; s0.buys = []; s0.hints = 2; H.forceSave(s0); }
       await waitFor(() => /getPurchases:inapp/.test(C()) && /getProducts:inapp/.test(C()), 4000, 'restore + prices at start');
       $('homeHints').click(); await waitFor(() => /₹49\.00/.test($('shopHints').textContent), 3000, 'Play prices');
       document.querySelector('[data-id="hints_15"]').click();
@@ -251,7 +251,7 @@
       ok(/Ads removed/.test($('shopAds').textContent), 'shop shows ads removed');
       $('shopClose').click(); await sleep(20);
       // restore: a save without the purchase gets it back from Google Play
-      const sv = H.saved(); sv.noAds = false; sv.tok = []; Storage.prototype.setItem.call(localStorage, 'cj_save', JSON.stringify(sv));
+      const sv = H.saved(); sv.noAds = false; sv.tok = []; sv.buys = []; Storage.prototype.setItem.call(localStorage, 'cj_save', JSON.stringify(sv));
       H.forceSave && H.forceSave(sv);
       $('shopBtn').click(); await sleep(20); $('shopRestore').click(); await sleep(80);
       ok(H.saved().noAds, 'restore purchases brings No Ads back'); $('shopClose').click();
@@ -268,6 +268,7 @@
         await waitFor(() => H.hints() === 1, 5000, 'video hint'); ok(/showReward/.test(A.calls.join(' ')), 'free hint by video (optional) still works');
         await waitFor(() => !H.ads().showing, 3000, 'video closed');
         // only 1 free video hint a day
+        ok($('shopVideo').disabled && $('shopVideo').classList.contains('used'), 'used video button is grey and off');
         ok(/tomorrow/i.test($('shopVideoSub').textContent), 'after 1 video hint the shop says come back tomorrow (' + $('shopVideoSub').textContent + ')');
         const nR = A.calls.filter(c => c === 'showReward').length; $('shopVideo').click(); await sleep(150);
         ok(H.hints() === 1 && A.calls.filter(c => c === 'showReward').length === nR, 'second video hint the same day refused, no video shown');
@@ -640,7 +641,7 @@
           } else if (visible($('intro'))) {
             $('introOk').click();
           } else if (visible($('how')) || visible($('priv'))) {
-            if (visible($('how')) && rnd(4) === 0) $('soundHow').click(); else (visible($('how')) ? $('howClose') : $('privClose')).click();
+            (visible($('how')) ? $('howClose') : $('privClose')).click();
           } else if ($('home').classList.contains('active')) {
             [$('playBtn'), $('playBtn'), $('levelsBtn'), $('howBtn'), $('privBtn'), $('soundHome'), $('homeHints'), $('shopBtn')][rnd(8)].click();
           } else if ($('levels').classList.contains('active')) {
@@ -794,8 +795,7 @@
       ok(/50%/.test(tx) && /watch/i.test(tx) && /\bad\b/i.test(tx) && /21/.test(tx) && /36/.test(tx) && /time/i.test(tx), 'rules explain sorting, match, mystery, giant, 50% and the ad continue');
       await sleep(1200); ok(Math.abs(window.__cj.cobraState().left - t1) < 400, 'timer paused while the rules are open');
       tap(0); await sleep(20); ok(!jarsEl()[0].classList.contains('selected'), 'jars ignore taps while the rules are open');
-      const snd = window.__cj.saved().sound; $('soundHow').click(); await sleep(10);
-      ok(window.__cj.saved().sound === !snd && (snd ? /off/ : /on/).test($('soundHow').textContent), 'sound switch in the rules popup'); $('soundHow').click();
+      ok(!$('soundHow'), 'no sound switch in the rules popup');
       $('howClose').click(); await sleep(20);
       const before = readBoard();
       window.__cj.wake(); await sleep(400);
@@ -944,6 +944,148 @@
       $('adPrivacy').click(); await sleep(50);
       ok(A.calls.includes('privacyForm'), 'button opens the privacy choices form');
       $('privClose').click();
+      return { out, jsErrors: errors.slice() };
+    },
+    // v1.4 screens (page /?native=1): help without sound button, zero-hint pulse, used video, restore line, level transition, no-ads time-up
+    async v14() {
+      const out = []; const ok = (c, m) => { if (!c) out.push('FAIL ' + m); };
+      const H = window.__cj, A = window.__mock && window.__mock.ad;
+      if (!A) return { out: ['FAIL load the page as /?native=1'], jsErrors: errors.slice() };
+      if (!$('home').classList.contains('active')) { $('backBtn').click(); await sleep(30); }
+      ok(/^v1\.4\b/.test(document.querySelector('.foot').textContent.trim()), 'footer says v1.4');
+      $('howBtn').click(); await sleep(20);
+      ok(!$('soundHow') && $('how').querySelectorAll('button').length === 1 && /Got it/.test($('howClose').textContent), 'How to play has only Got it');
+      $('howClose').click(); await sleep(20);
+      // zero hints: grey, gently zooming, with a +
+      H.setHints(0); await sleep(20);
+      ok(getComputedStyle($('homeHints')).animationName === 'zpulse', 'home hint chip pulses at 0');
+      fast = true; H.noCobra = true; await goLevel(1); if (visible($('tutorial'))) $('skipTut').click(); await sleep(50);
+      const hb = $('hintBtn'), plus = hb.querySelector('.hb-plus');
+      ok(hb.classList.contains('zero') && getComputedStyle(hb).animationName === 'zpulse', 'game hint button pulses at 0');
+      ok(plus && getComputedStyle(plus).display !== 'none', 'game hint button shows + at 0');
+      H.setHints(3); await sleep(20);
+      ok(!hb.classList.contains('zero') && getComputedStyle(hb).animationName !== 'zpulse' && getComputedStyle(plus).display === 'none', 'no pulse and no + with hints');
+      // level transition after a win
+      const sol = await (await fetch('/tests/solutions.json')).json();
+      H.quick = false;
+      await playLevel(1, sol[1], window.LEVELS[1].cap || 4);
+      $('nextBtn').click(); await sleep(60);
+      ok($('levelTitle').textContent === 'Level 3', 'Next goes to level 3');
+      ok(visible($('lvTrans')) && /LEVEL 3/.test($('lvTrans').textContent) && $('board').classList.contains('enter'), 'level band and jar drop-in shown');
+      tap(0); await sleep(20); ok(!jarsEl()[0].classList.contains('selected'), 'taps ignored during the transition');
+      await waitFor(() => !visible($('lvTrans')), 3000, 'transition end');
+      tap(0); await sleep(20); ok(jarsEl()[0].classList.contains('selected'), 'taps work after the transition'); tap(0); await sleep(20);
+      // used daily video hint: grey, not tappable, says come back tomorrow
+      { const s = H.saved(); s.hintAdDay = H.today(); s.hintAds = 1; H.forceSave(s); }
+      $('hintBtn').click(); await sleep(20); // opens shop only at 0; open it directly
+      if (!visible($('shop'))) { $('backBtn').click(); await sleep(30); $('shopBtn').click(); await sleep(30); }
+      const v = $('shopVideo');
+      ok(v.disabled && v.classList.contains('used') && getComputedStyle(v).pointerEvents === 'none', 'used video button disabled and grey');
+      ok($('shopVideoSub').textContent === 'Come back tomorrow for another free hint' && /Used/.test(v.querySelector('.si-price').textContent), 'used video button text');
+      ok(/Bought before but not showing\?/.test($('shop').textContent) && /Restore/.test($('shopRestore').textContent), 'restore line');
+      ok(/Sign in with Google/.test($('shop').textContent), 'shop note mentions sign in');
+      $('shopClose').click(); await sleep(20);
+      // Remove Ads: time-up continue without any ad
+      { const s = H.saved(); s.noAds = true; H.forceSave(s); }
+      if (!$('game').classList.contains('active')) { await goLevel(2); if (visible($('tutorial'))) $('skipTut').click(); }
+      H.noCobra = false; await sleep(50);
+      const nR = A.calls.filter(c => c === 'showReward').length;
+      H.timeUpNow(); await waitFor(() => visible($('over')), 3000, 'time up popup');
+      ok($('overText').textContent === 'Do you want to continue the game?', 'no-ads popup text: ' + $('overText').textContent);
+      ok(/^▶ Continue\s\+/.test($('watchBtn').textContent) && !/AD/.test($('watchBtn').textContent), 'no-ads continue button: ' + $('watchBtn').textContent);
+      $('watchBtn').click(); await sleep(100);
+      ok(!visible($('over')) && !H.cobraState().over && A.calls.filter(c => c === 'showReward').length === nR, 'continue is free, no video');
+      { const s = H.saved(); s.noAds = false; H.forceSave(s); }
+      H.noCobra = true; fast = false; H.quick = false;
+      $('backBtn').click(); await sleep(30);
+      return { out, jsErrors: errors.slice() };
+    },
+    // Google sign-in + cloud save (page /?native=1&gsi=1 on a clean save): welcome card, sign in, merge with another phone,
+    // never counting a purchase twice, offline, expired sign-in, sign out, delete, other account, purchase prompt, Back
+    async cloud() {
+      const out = []; const ok = (c, m) => { if (!c) out.push('FAIL ' + m); };
+      const H = window.__cj, M = window.__mock, G = M && M.gsi, F = M && M.fb, P = M && M.pay;
+      if (!G || !F) return { out: ['FAIL load the page as /?native=1&gsi=1 with a clean save'], jsErrors: errors.slice() };
+      const S = v => typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : Number.isInteger(v) ? { integerValue: String(v) } : Array.isArray(v) ? { arrayValue: { values: v.map(S) } } : { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, S(x)])) } };
+      const U = v => v.stringValue !== undefined ? v.stringValue : v.integerValue !== undefined ? +v.integerValue : v.booleanValue !== undefined ? v.booleanValue : v.arrayValue ? (v.arrayValue.values || []).map(U) : v.mapValue ? Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, U(x)])) : null;
+      const doc = uid => { const d = F.docs()[uid]; return d ? U({ mapValue: { fields: d } }) : null; };
+      const bits = arr => { const b = new Uint8Array(Math.ceil(window.LEVELS.length / 8)); arr.forEach(i => { b[i >> 3] |= 1 << (i & 7); }); return btoa(String.fromCharCode(...b)); };
+      // 1. first start: silent sign-in finds no account, then the welcome card
+      await waitFor(() => visible($('signin')), 8000, 'welcome card');
+      ok(G.calls[0] === 'signIn:auto', 'silent sign-in tried first: ' + G.calls.join(','));
+      ok(/Save your progress/.test($('signinTitle').textContent) && /Continue with Google/.test($('signinGo').textContent) && $('signinGo').querySelector('svg'), 'welcome card with Google button');
+      ok(visible($('acctBtn')) && !$('acctBtn').classList.contains('on'), 'account button shown, signed out');
+      $('signinLater').click(); await sleep(30); ok(!visible($('signin')) && H.saved().asked, 'Not now closes it and remembers');
+      // 2. progress, then sign in from the account screen
+      H.setHints(12); await sleep(20);
+      $('acctBtn').click(); await sleep(20); ok(visible($('acct')) && visible($('acctOut')), 'account screen (signed out)');
+      $('acctGo').click();
+      await waitFor(() => H.cloud().auth && H.cloud().pulled && !H.cloud().busy, 4000, 'signed in + synced');
+      await sleep(50);
+      const me = H.cloud().me, uid = H.cloud().uid;
+      ok(/^d[0-9a-f]{16}$/.test(me) && uid === 'fbu1', 'device id and account id: ' + me + ' ' + uid);
+      ok(G.calls.includes('signIn:sheet'), 'account sheet used');
+      ok(!visible($('acct')) || visible($('acctIn')), 'account screen shows signed in');
+      $('acctClose').click(); await sleep(20);
+      ok($('acctBtn').classList.contains('on'), 'green dot when signed in');
+      ok(H.hints() === 12, 'hints unchanged by sign-in');
+      let d = doc(uid); ok(d && d.dev && d.dev[me] && 5 + d.dev[me].g - d.dev[me].u === 12, 'cloud has this phone: ' + JSON.stringify(d && d.dev));
+      // 3. another phone with more progress, purchases and Remove Ads
+      const B = 'dbbbbbbbbbbbbbbbb';
+      { const all = F.docs(); all[uid].dev.mapValue.fields[B] = S({ g: 20, u: 3, unl: 30, done: bits([...Array(29).keys()]), seen: ['cobra', 'giant'], tut: true, na: true, tk: ['hints_15:tokB', 'remove_ads:tokNA'], ot: ['oldtokB'], vd: '2026-12-20', vn: 1, t: 1 }); F.setDocs(all); }
+      ok(await H.sync(true), 'sync ok');
+      ok(H.hints() === 12 + 17 + 15, 'hints = this phone + other phone + its purchase: ' + H.hints());
+      ok(H.saved().noAds && H.saved().unlocked >= 30 && Object.keys(H.saved().done).length >= 29, 'Remove Ads and levels from the other phone');
+      ok(await H.sync(true), 'sync again'); ok(H.hints() === 44, 'syncing twice never adds twice: ' + H.hints());
+      d = doc(uid); ok(d.dev[B].unl === 30 && d.dev[B].g === 20 && d.dev[me].tk.includes('hints_15:tokB'), 'other phone entry kept, purchases shared');
+      // 4. an old (v1.3) pack token from the other phone shows up in Play here: not counted again
+      P.setOwned([{ productIdentifier: 'hints_40', purchaseToken: 'oldtokB', transactionId: 'GPA.old', purchaseState: '1', isAcknowledged: false }]);
+      $('shopBtn').click(); await sleep(20); $('shopRestore').click(); await sleep(300); $('shopClose').click();
+      ok(H.hints() === 44, 'old token already counted on the other phone is not added again: ' + H.hints());
+      P.setOwned([]);
+      // 5. spending a hint on the other phone and here
+      { const all = F.docs(); all[uid].dev.mapValue.fields[B].mapValue.fields.u = S(5); F.setDocs(all); }
+      H.setHints(40); ok(await H.sync(true), 'sync after spending'); ok(H.hints() === 38, 'hints spent on both phones count: ' + H.hints());
+      // 6. offline: nothing lost, saves later
+      F.offline = true; H.setHints(30); ok(!(await H.sync(true)), 'offline sync fails quietly'); ok(H.hints() === 30, 'local hints kept offline');
+      $('acctBtn').click(); await sleep(20); ok(/Offline/.test($('acctSync').textContent), 'account says offline'); $('acctClose').click();
+      F.offline = false; ok(await H.sync(true), 'back online'); d = doc(uid); ok(5 + d.dev[me].g - d.dev[me].u + (d.dev[B].g - d.dev[B].u) + 15 === 30, 'cloud caught up');
+      // 7. expired sign-in: signed out locally, told to sign in again, progress kept
+      H.expireAuth(); F.deny = true; ok(!(await H.sync(true)), 'expired sync fails');
+      ok(!H.cloud().auth && /sign in again/i.test($('toast').textContent) && H.hints() === 30, 'expired: signed out, told, hints kept');
+      F.deny = false;
+      $('acctBtn').click(); await sleep(20); $('acctGo').click(); await waitFor(() => H.cloud().auth && H.cloud().pulled && !H.cloud().busy, 4000, 'signed in again');
+      ok(H.hints() === 30, 'sign in again: same hints: ' + H.hints()); $('acctClose').click(); await sleep(20);
+      // 8. sign out keeps everything on this phone
+      $('acctBtn').click(); await sleep(20); $('acctOutBtn').click(); await waitFor(() => !H.cloud().auth, 5000, 'signed out');
+      ok(H.hints() === 30 && H.saved().noAds && !localStorage.getItem('cj_auth') && G.calls.includes('signOut'), 'sign out keeps progress, forgets sign-in');
+      ok(!$('acctBtn').classList.contains('on') && visible($('acctOut')), 'account screen back to sign in');
+      $('acctClose').click(); await sleep(20);
+      // 9. sign in, then delete account + cloud save
+      $('acctBtn').click(); await sleep(20); $('acctGo').click(); await waitFor(() => H.cloud().auth && H.cloud().pulled && !H.cloud().busy, 4000, 'signed in for delete');
+      ok(H.hints() === 30, 'still 30 after signing in again');
+      $('acctBtn').click(); await sleep(20); $('acctDel').click(); await sleep(20); ok(visible($('acctDelBox')), 'delete asks first');
+      window.__mock.fire('backButton'); await sleep(20); ok(!visible($('acctDelBox')) && visible($('acct')), 'Back closes the delete question only');
+      $('acctDel').click(); await sleep(20); $('acctDelYes').click();
+      await waitFor(() => !H.cloud().auth, 4000, 'deleted');
+      ok(!doc(uid) && /deleted/i.test($('toast').textContent) && H.hints() === 30 && F.calls.some(c => /accounts:delete/.test(c)), 'cloud save and account deleted, progress here kept');
+      window.__mock.fire('backButton'); await sleep(20); ok(!visible($('acct')), 'Back closes the account screen');
+      // 10. cancel and no-account errors
+      G.mode = 'cancel'; $('acctBtn').click(); await sleep(20); $('toast').textContent = ''; $('acctGo').click(); await sleep(200);
+      ok(!H.cloud().auth && !/Could not/.test($('toast').textContent), 'cancel: quiet, still signed out');
+      G.mode = 'nocred'; $('acctGo').click(); await sleep(250); ok(/Google account/.test($('toast').textContent), 'no Google account on the phone: told');
+      G.mode = 'fail'; $('acctGo').click(); await sleep(250); ok(/Could not sign in/.test($('toast').textContent), 'failure: told'); G.mode = '1';
+      $('acctClose').click(); await sleep(20);
+      // 11. after buying while signed out: one "keep your purchase safe" card
+      if (P) { P.result = 'ok'; H.buy('hints_5'); await waitFor(() => visible($('signin')), 5000, 'purchase sign-in card');
+        ok(/Keep your purchase safe/.test($('signinTitle').textContent), 'purchase card title');
+        window.__mock.fire('backButton'); await sleep(20); ok(!visible($('signin')), 'Back closes the sign-in card');
+        H.buy('hints_5'); await sleep(2500); ok(!visible($('signin')), 'purchase card shown only once'); }
+      // 12. a different Google account: separate save, nothing lost here
+      const h0 = H.hints(); G.account = { sub: 'u2', email: 'second@example.com', name: 'Two' };
+      $('acctBtn').click(); await sleep(20); $('acctGo').click(); await waitFor(() => H.cloud().auth && H.cloud().pulled && !H.cloud().busy, 4000, 'second account');
+      ok(H.cloud().uid === 'fbu2' && doc('fbu2') && H.hints() === h0, 'second account gets its own save, hints kept');
+      ok(/second@example\.com/.test($('acctEmail').textContent), 'account shows the email'); $('acctClose').click();
       return { out, jsErrors: errors.slice() };
     },
     readBoard, save, checkLayout

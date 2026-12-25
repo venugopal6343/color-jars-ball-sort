@@ -16,6 +16,7 @@
 <!-- HOME -->
 <section id="home" class="screen active">
   <button class="icon-btn sound-btn" id="soundHome" aria-label="Sound">🔊</button>
+  <button class="icon-btn acct-btn hidden" id="acctBtn" aria-label="Account: sign in"><svg class="acct-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4.2"/><path d="M3.8 21.2c.6-4.6 4-7.2 8.2-7.2s7.6 2.6 8.2 7.2"/></svg><i class="acct-dot" aria-hidden="true"></i></button>
   <div class="logo">
     <div class="logo-balls"><i style="--c:#ff4d6d"></i><i style="--c:#ffd23f"></i><i style="--c:#3ddc84"></i><i style="--c:#4d8bff"></i></div>
     <h1>Color <span>Jars</span></h1>
@@ -28,7 +29,7 @@
     <button class="btn glass" id="shopBtn">🛍️ Shop <small class="shop-sub" id="shopSub2">Hints · Remove ads</small></button>
     <button class="btn glass" id="howBtn">How to play</button>
   </div>
-  <footer class="foot">v1.3 · <button class="link-btn" id="privBtn">Privacy</button></footer>
+  <footer class="foot">v1.4 · <button class="link-btn" id="privBtn">Privacy</button></footer>
 </section>
 
 <!-- LEVELS -->
@@ -204,9 +205,10 @@
     <button class="icon-btn snd-btn" id="soundGame" aria-label="Sound on or off">🔊</button>
   </div>
   <div id="board"></div>
-  <div id="hintBar"><button class="hint-btn" id="hintBtn" aria-label="Hint">💡 <span id="hintTxt">Hints: 5</span></button></div>
+  <div id="hintBar"><button class="hint-btn" id="hintBtn" aria-label="Hint"><span class="hb-ic">💡</span> <span id="hintTxt">Hints: 5</span><b class="hc-plus hb-plus" aria-hidden="true">+</b></button></div>
   <div id="burn"></div>
   <div id="fly"></div>
+  <div id="lvTrans" class="lv-trans hidden" aria-hidden="true"><div class="lv-band"><b id="lvTransN">LEVEL 2</b><span id="lvTransS"></span></div></div>
   <!-- tutorial -->
   <div id="tutorial" class="hidden">
     <button class="btn skip" id="skipTut">Skip tutorial ✕</button>
@@ -244,7 +246,7 @@
   <div class="win-card how intro-card over-card">
     <div id="overArt" class="intro-art"></div>
     <h2>Time's up!</h2>
-    <p>Do you want to continue the game by watching an ad?</p>
+    <p id="overText">Do you want to continue the game by watching an ad?</p>
     <button class="btn primary shine" id="watchBtn">▶ Watch AD to get more +1:30 mins</button>
     <button class="btn glass" id="overHome"><span class="home-ic" aria-hidden="true">🏠</span> Go Home</button>
   </div>
@@ -255,13 +257,13 @@
   <div class="win-card how shop-card">
     <h2 id="shopTitle">Shop</h2>
     <p class="shop-have" id="shopHave">You have <b>💡 5</b> hints</p>
-    <button class="shop-item free" id="shopVideo"><span class="si-ic">🎬</span><span class="si-txt"><b>Watch a video</b><small id="shopVideoSub">Free · up to 3 a day</small></span><span class="si-price">+1 FREE</span></button>
+    <button class="shop-item free" id="shopVideo"><span class="si-ic">🎬</span><span class="si-txt"><b>Watch a video</b><small id="shopVideoSub">Free · 1 a day</small></span><span class="si-price">+1 FREE</span></button>
     <div class="shop-h">Hint packs</div>
     <div id="shopHints"></div>
     <div class="shop-h">No ads</div>
     <div id="shopAds"></div>
-    <p class="muted small">Remove Ads is a one-time payment for life: it stays with your Google account and comes back after a reinstall (Restore purchases). Hints are saved on this phone and in your Android backup. Payments are handled by Google Play.</p>
-    <button class="btn link" id="shopRestore">Restore purchases</button>
+    <p class="muted small">Remove Ads is a one-time payment for life. Sign in with Google (account button on the home screen) to keep your hints, levels and Remove Ads on every phone. Payments are handled by Google Play.</p>
+    <p class="muted small restore-line">Bought before but not showing? <button class="link-btn" id="shopRestore">Restore</button></p>
     <button class="btn primary" id="shopClose">Close</button>
   </div>
 </div>
@@ -282,7 +284,6 @@
       <li>↩ Undo takes back a move. 🔄 Restart starts the level again with the full time.</li>
       <li>💡 <b>Hint</b> shows a good next move. Everyone gets 5 free hints; get more in the 🛍️ Shop (or watch a short video for 1 free hint).</li>
     </ol>
-    <button class="btn glass" id="soundHow">🔊 Sound: on</button>
     <button class="btn primary" id="howClose">Got it</button>
   </div>
 </div>
@@ -291,16 +292,52 @@
 <div id="priv" class="overlay hidden">
   <div class="win-card how priv-card">
     <h2>Privacy Policy</h2>
-    <p class="muted">Color Jars – Ball Sort Puzzle · Last updated 18 December 2026</p>
-    <p>Color Jars has no accounts and never asks for your name, email or other personal details. The developer does not collect or sell personal information.</p>
+    <p class="muted">Color Jars – Ball Sort Puzzle · Last updated 24 December 2026</p>
+    <p>You can play without an account. The developer does not sell personal information.</p>
+    <p><b>Sign in with Google (optional).</b> If you choose to sign in, the app receives your name, email address and a Google user ID, and keeps a copy of your game progress (levels, hints, purchases and Remove Ads) in Google Firebase, so it follows you to a new or second phone. Only you can read it. It is never used for ads and never sold. Sign out or delete your account and cloud save at any time in the app (account button at the top of the home screen), or ask for deletion at venugopal6343.github.io/colorjars-delete.</p>
     <p><b>Ads.</b> The game shows ads from Google AdMob: a banner below the jars while you play, a full-screen ad after every 5 finished levels, and a video you can choose to watch for more time. To show and measure ads, Google may collect your device's advertising ID, IP address, and information about your device and the ads you see and tap. Where the law requires it (for example in the UK and EU), the app asks for your consent first. You can reset or delete your advertising ID in your phone's settings. How Google uses this data: policies.google.com/technologies/partner-sites</p>
-    <p><b>Purchases.</b> Hints and Remove Ads are sold through Google Play. Google handles the payment; the developer never sees your card or payment details. The app keeps the purchase receipt on your device to give you what you bought. Remove Ads turns off the banner and full-screen ads for life and stays with your Google account, so it comes back after reinstalling the app; videos you choose to watch for more time or a free hint still show.</p>
-    <p><b>Game progress</b> (unlocked and completed levels, tutorial, sound setting, hints left, purchases and a count of finished levels for ads) is saved on your device. If you have turned on Android backup, Android may include it in your own Google backup; the developer never receives it. Uninstalling the app or clearing its data deletes it.</p>
+    <p><b>Purchases.</b> Hints and Remove Ads are sold through Google Play. Google handles the payment; the developer never sees your card or payment details. The app keeps the purchase receipt on your device to give you what you bought. Remove Ads turns off all ads for life (banner, full-screen ads and the time-up video) and stays with your Google account, so it comes back after reinstalling the app; only the free-hint video, if you choose to watch it, still shows.</p>
+    <p><b>Game progress</b> (unlocked and completed levels, tutorial, sound setting, hints left, purchases and a count of finished levels for ads) is saved on your device and, if you signed in, in your cloud save. If you have turned on Android backup, Android may include it in your own Google backup; the developer never receives it. Uninstalling the app or clearing its data deletes it.</p>
     <p>The app is not directed at children under 13.</p>
-    <p>Full policy: sites.google.com/view/colorjars-privacy</p>
+    <p>Full policy: venugopal6343.github.io/colorjars-privacy</p>
     <p>Questions? Contact the developer using the email address shown on the Color Jars page in Google Play.</p>
     <button class="btn glass hidden" id="adPrivacy">Ad privacy choices</button>
     <button class="btn primary" id="privClose">Close</button>
+  </div>
+</div>
+
+<!-- SIGN IN (welcome / after a purchase) -->
+<div id="signin" class="overlay hidden">
+  <div class="win-card how signin-card">
+    <div class="signin-ic" aria-hidden="true">☁️</div>
+    <h2 id="signinTitle">Save your progress</h2>
+    <p id="signinText">Sign in with Google to keep your levels and hints safe — on this phone and on any new phone.</p>
+    <button class="btn gbtn" id="signinGo"><span class="g"></span><span class="gt">Continue with Google</span></button>
+    <button class="btn glass" id="signinLater">Not now</button>
+    <p class="muted small">Optional. Only used to save your game. <button class="link-btn" data-priv="1">Privacy</button></p>
+  </div>
+</div>
+
+<!-- ACCOUNT -->
+<div id="acct" class="overlay hidden">
+  <div class="win-card how acct-card">
+    <h2>Account</h2>
+    <div id="acctOut">
+      <p>Sign in with Google to keep your levels, hints and Remove Ads on every phone.</p>
+      <button class="btn gbtn" id="acctGo"><span class="g"></span><span class="gt">Continue with Google</span></button>
+    </div>
+    <div id="acctIn" class="hidden">
+      <p class="acct-who">Signed in as<br><b id="acctEmail"></b></p>
+      <p class="acct-sync" id="acctSync">✓ Progress saved to the cloud</p>
+      <button class="btn glass" id="acctOutBtn">Sign out</button>
+      <p class="small"><button class="link-btn danger" id="acctDel">Delete my account &amp; cloud save</button></p>
+      <div id="acctDelBox" class="del-box hidden">
+        <p><b>Delete forever?</b> Your cloud save and sign-in are deleted. Progress on this phone stays. Purchases stay with your Google Play account.</p>
+        <button class="btn danger-btn" id="acctDelYes">Yes, delete forever</button>
+        <button class="btn glass" id="acctDelNo">Cancel</button>
+      </div>
+    </div>
+    <button class="btn primary" id="acctClose">Close</button>
   </div>
 </div>
 

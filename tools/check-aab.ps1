@@ -9,7 +9,7 @@ $bt = "$root\Tools\Unity\Editors\6000.3.29f1\Editor\Data\PlaybackEngines\Android
 $env:JAVA_HOME = $jdk
 $env:GRADLE_USER_HOME = "$root\Cache\gradle"
 $env:ANDROID_USER_HOME = "$root\Cache\android"
-$aab = "$proj\ColorJars-v1.3.0.aab"
+$aab = "$proj\ColorJars-v1.4.0.aab"
 $out = "$root\Cache\colorjars-check"
 New-Item -ItemType Directory -Force $out | Out-Null
 $sum = "$out\summary.txt"

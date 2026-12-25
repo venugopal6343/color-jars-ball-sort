@@ -31,7 +31,9 @@
 Tap a jar to pick up its top ball, then tap another jar to drop it there. Fill every jar with a single color to win.
 
 ## Features
-- **200 levels** in 8 sections, from *Beginner* to *Legend*. Jars get taller and puzzles get trickier.
+- **500 levels** in 20 worlds, from *Beginner* to *Ultimate*. Jars get taller and puzzles get trickier.
+- **Hints and shop:** free daily video hint, hint packs and a one-time Remove Ads purchase (restored on the same Google account).
+- **Optional Google sign-in (1.4.0):** levels, hints and purchases saved in the cloud and restored on a new phone.
 - **Sleepy giant timer:** finish before his alarm clock wakes him up. When time runs out, watch one optional ad to keep playing the same board.
 - **Mystery balls** from level 36: hidden colors you reveal as you play.
 - Undo and Restart at any time, and a **?** button with the rules.
@@ -69,11 +71,13 @@ To play in a browser, serve the `www/` folder (for example `node tools/serve.js`
 Every level is played start to finish by a robot through real taps. Layouts are checked at 5 screen sizes plus split screen and notches, and saving and restore are tested, including corrupt saves. The Android Back button is checked on every screen, and a 3,000-step random "monkey" test must run without errors. The bundle is also checked with Android lint, jarsigner and bundletool. See [`store/TEST-REPORT.md`](store/TEST-REPORT.md).
 
 ## Privacy
-[Privacy policy](https://sites.google.com/view/colorjars-privacy). The game has no accounts and no sign-in. Ads are served by Google AdMob, with a consent form where the law requires one.
+[Privacy policy](https://venugopal6343.github.io/colorjars-privacy) · [Delete account and data](https://venugopal6343.github.io/colorjars-delete). Google sign-in is optional; the game is fully playable without it. Ads are served by Google AdMob, with a consent form where the law requires one.
 
 ## Releases
 | Version | Date | Notes |
 |---|---|---|
+| 1.4.0 (code 10) | Dec 2026 | Optional Google sign-in with cloud save, Remove Ads removes every ad, level transition, shop daily-hint timer |
+| 1.3.0 (code 9) | Dec 2026 | 500 levels in 20 worlds, hints shop and in-app purchases |
 | 1.2.1 (code 7) | Dec 2026 | AdMob ads, 200 levels, sleepy-giant timer, rules button |
 | 1.0 (code 3) | Nov 2026 | First release: 100 levels, tutorial |
 

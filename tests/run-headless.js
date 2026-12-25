@@ -11,11 +11,13 @@ const { launch, sleep } = require('../tools/promo/cdp');
     await b.send('Page.enable'); await b.send('Runtime.enable');
     await b.send('Emulation.setDeviceMetricsOverride', { width: +w, height: +h, deviceScaleFactor: 1, mobile: +w < 768 });
     const ev = async (e, wait = true) => (await b.send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: wait })).result.value;
+    // Wipe storage on a page without the game (so nothing can save back on unload), plant the unlock, then open the game.
+    await b.send('Page.navigate', { url: 'http://localhost:8090/tests/solutions.json' });
+    for (let i = 0; i < 100 && !(await ev('document.readyState === "complete"')); i++) await sleep(200);
+    const unlock = process.env.UNLOCK ? `localStorage.setItem('cj_save',JSON.stringify({unlocked:${+process.env.UNLOCK},tutorialDone:true,done:{},giantDay:'2099-01-01'}));` : '';
+    await ev(`localStorage.clear(); sessionStorage.clear(); ${unlock} 1`);
     await b.send('Page.navigate', { url: 'http://localhost:8090/' + (query ? '?' + query : '') });
-    for (let i = 0; i < 100 && !(await ev('!!(window.LEVELS && document.readyState === "complete")')); i++) await sleep(200);
-    const unlock = process.env.UNLOCK ? `Storage.prototype.setItem.call(localStorage,'cj_save',JSON.stringify({unlocked:${+process.env.UNLOCK},tutorialDone:true,done:{},giantDay:'2099-01-01'}));` : '';
-    await ev(`localStorage.clear(); ${unlock} Storage.prototype._set = Storage.prototype.setItem; Storage.prototype.setItem = function () {}; location.reload(); 1`);
-    await sleep(1500);
+    await sleep(500);
     for (let i = 0; i < 100 && !(await ev('!!(window.LEVELS && document.readyState === "complete")')); i++) await sleep(200);
     await ev(`new Promise((r,j)=>{const s=document.createElement('script');s.src='/tests/e2e.js?'+Date.now();s.onload=r;s.onerror=j;document.head.appendChild(s);})`);
     await ev(`window.__R = null; Promise.resolve().then(() => ${expr}).then(x => window.__R = x, e => window.__R = { err: String(e && e.stack || e) }); 1`, false);

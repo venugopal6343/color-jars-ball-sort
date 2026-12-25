@@ -24,8 +24,32 @@
         if (q.get('setfail')) return Promise.reject(new Error('mock set fail'));
         const d = read(); d[o.key] = o.value; write(d);
         return Promise.resolve();
-      }
+      },
+      remove(o) { const d = read(); delete d[o.key]; write(d); return Promise.resolve(); }
     },
+    // Fake Google sign-in (Credential Manager). URL flag gsi=1 turns it on; gsi=nocred|cancel|fail makes signIn fail that way.
+    // M.gsi.account = the Google account on the "phone"; the device id lives in localStorage __mock_dev (set it to act as another phone).
+    GoogleSignIn: !q.get('gsi') ? undefined : (() => {
+      const G = M.gsi = { calls: [], mode: q.get('gsi'), account: { sub: 'u1', email: 'player@example.com', name: 'Test Player' } };
+      return {
+        signIn(o) {
+          G.calls.push('signIn:' + o.mode);
+          return new Promise((res, rej) => setTimeout(() => {
+            const m = G.mode;
+            if (m === 'nocred' || (o.mode === 'auto' && m !== 'auto')) return rej(Object.assign(new Error('none'), { code: 'NO_CREDENTIAL' }));
+            if (m === 'cancel') return rej(Object.assign(new Error('cancel'), { code: 'CANCELLED' }));
+            if (m === 'fail') return rej(Object.assign(new Error('fail'), { code: 'FAILED' }));
+            res({ idToken: 'gid.' + G.account.sub, email: G.account.email, name: G.account.name });
+          }, 40));
+        },
+        signOut() { G.calls.push('signOut'); return Promise.resolve(); },
+        deviceId() {
+          let id = realGet.call(localStorage, '__mock_dev');
+          if (!id) { id = 'd' + Math.random().toString(16).slice(2, 10).padEnd(8, '0') + '00000000'; realSet.call(localStorage, '__mock_dev', id); }
+          return Promise.resolve({ id });
+        }
+      };
+    })(),
     App: {
       addListener(ev, cb) { (M.listeners[ev] = M.listeners[ev] || []).push(cb); return Promise.resolve({ remove() {} }); },
       exitApp() { M.exited++; }
@@ -88,6 +112,54 @@
       };
     })()
   } };
+  // Fake Firebase Auth + Firestore (only with gsi): documents live in localStorage __mock_fs, so "two phones" can share them.
+  if (q.get('gsi')) {
+    const FK = '__mock_fs', rfs = () => { try { return JSON.parse(realGet.call(localStorage, FK)) || {}; } catch (e) { return {}; } };
+    const wfs = o => realSet.call(localStorage, FK, JSON.stringify(o));
+    const F = M.fb = { calls: [], offline: false, deny: false, docs: rfs, setDocs: wfs };
+    const realFetch = window.fetch.bind(window);
+    const reply = (st, body) => Promise.resolve(new Response(body === undefined ? '' : JSON.stringify(body), { status: st, headers: { 'Content-Type': 'application/json' } }));
+    const uidOf = h => { const m = /^Bearer fbid\.(\w+)\.\d+$/.exec(h || ''); return m ? m[1] : ''; };
+    let n = 0;
+    window.fetch = (url, o) => {
+      url = String(url); o = o || {};
+      if (!/googleapis\.com/.test(url)) return realFetch(url, o);
+      F.calls.push((o.method || 'GET') + ' ' + url.replace(/\?.*/, '').replace(/^https:\/\/[^/]+/, ''));
+      if (F.offline) return Promise.reject(new TypeError('Failed to fetch'));
+      const hd = o.headers || {};
+      if (url.includes('accounts:signInWithIdp')) {
+        const b = JSON.parse(o.body), m = /id_token=gid\.(\w+)/.exec(decodeURIComponent(b.postBody));
+        if (!m) return reply(400, { error: { message: 'INVALID_IDP_RESPONSE' } });
+        return reply(200, { localId: 'fb' + m[1], idToken: 'fbid.fb' + m[1] + '.' + (++n), refreshToken: 'rt.fb' + m[1] + '.long', expiresIn: '3600', email: M.gsi.account.email, displayName: M.gsi.account.name });
+      }
+      if (url.includes('securetoken')) {
+        if (F.deny) return reply(400, { error: { message: 'TOKEN_EXPIRED' } });
+        const m = /refresh_token=rt\.(\w+)\./.exec(o.body);
+        return m ? reply(200, { id_token: 'fbid.' + m[1] + '.' + (++n), refresh_token: 'rt.' + m[1] + '.long', expires_in: '3600' }) : reply(400, {});
+      }
+      if (url.includes('accounts:delete')) { const b = JSON.parse(o.body); return uidOf('Bearer ' + b.idToken) ? reply(200, {}) : reply(400, {}); }
+      const dm = /documents\/players\/(\w+)/.exec(url);
+      if (dm) {
+        const uid = dm[1], who = uidOf(hd.Authorization);
+        if (!who || who !== uid) return reply(403, { error: { status: 'PERMISSION_DENIED' } });
+        const all = rfs(), method = o.method || 'GET';
+        if (method === 'GET') return all[uid] ? reply(200, { name: 'players/' + uid, fields: all[uid] }) : reply(404, { error: { status: 'NOT_FOUND' } });
+        if (method === 'DELETE') { delete all[uid]; wfs(all); return reply(200, {}); }
+        if (method === 'PATCH') {
+          const masks = new URLSearchParams(url.split('?')[1] || '').getAll('updateMask.fieldPaths');
+          const body = JSON.parse(o.body).fields, doc = all[uid] || {};
+          const getP = (fields, path) => { let f = fields; for (let i = 0; i < path.length - 1; i++) { const v = f && f[path[i]]; f = v && v.mapValue ? v.mapValue.fields || {} : null; } return f ? f[path[path.length - 1]] : undefined; };
+          const setP = (fields, path, val) => { let f = fields; for (let i = 0; i < path.length - 1; i++) { const k = path[i]; if (!f[k] || !f[k].mapValue) f[k] = { mapValue: { fields: {} } }; f = f[k].mapValue.fields = f[k].mapValue.fields || {}; } if (val === undefined) delete f[path[path.length - 1]]; else f[path[path.length - 1]] = val; };
+          // the real rules only allow keys dev, v, at at the top
+          const tops = new Set(masks.map(p => p.split('.')[0])); for (const t of tops) if (!['dev', 'v', 'at'].includes(t)) return reply(403, {});
+          masks.forEach(p => { const ps = p.split('.'), v = getP(body, ps); setP(doc, ps, v === undefined ? undefined : JSON.parse(JSON.stringify(v))); });
+          all[uid] = doc; wfs(all); F.patches = (F.patches || 0) + 1;
+          return reply(200, { name: 'players/' + uid, fields: doc });
+        }
+      }
+      return reply(404, {});
+    };
+  }
   M.fire = ev => (M.listeners[ev] || []).forEach(cb => cb({ canGoBack: false }));
   M.native = () => { const v = read()['cj_save']; return v ? JSON.parse(v) : null; };
   M.setNative = obj => { const d = read(); if (obj === null) delete d.cj_save; else d.cj_save = typeof obj === 'string' ? obj : JSON.stringify(obj); write(d); };

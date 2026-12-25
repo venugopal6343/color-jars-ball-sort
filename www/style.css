@@ -552,3 +552,52 @@ body.winbg #bgWin{opacity:1}
 @media (prefers-reduced-motion:reduce){.jar.hint-now,.hint-arrow{animation:none!important}.hint-arrow.side{transform:translateX(calc(var(--aw) * -.5))}}
 /* in a level the toast sits above the hint button, never on it */
 #game.active ~ #toast,body.in-game #toast{bottom:calc(var(--safe-b) + var(--ad-h) + 84px)}
+
+/* ===== v1.4: sign in, account, level transition ===== */
+.acct-btn{position:absolute;top:calc(var(--safe-t) + 12px);right:calc(var(--safe-r) + 70px);font-size:22px}
+.acct-btn .acct-dot{position:absolute;right:6px;bottom:6px;width:11px;height:11px;border-radius:50%;background:rgba(255,255,255,.35);border:2px solid #1a0f45;display:none}
+.acct-btn.on .acct-dot{display:block;background:var(--green)}
+#signin,#acct{z-index:22}
+#priv{z-index:24}
+.signin-card,.acct-card{text-align:center}
+.signin-ic{font-size:48px;line-height:1;margin:2px 0 6px}
+.gbtn{display:flex;align-items:center;justify-content:center;gap:12px;background:#fff;color:#1f1f1f;font-family:Roboto,system-ui,sans-serif;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.gbtn .g{display:block;width:22px;height:22px;flex:none}
+.gbtn .g svg{display:block;width:100%;height:100%}
+.gbtn:active{transform:scale(.96)}
+.gbtn:disabled{opacity:.7}
+.acct-who{margin:4px 0 6px;line-height:1.5}
+.acct-who b{word-break:break-all}
+.acct-sync{margin:0 0 8px;font-weight:700;color:var(--green);font-size:14px}
+.link-btn.danger{color:#ff8a9a;text-decoration:underline}
+.del-box{margin:8px auto;padding:12px;max-width:340px;border-radius:16px;background:rgba(255,77,109,.12);border:1px solid rgba(255,77,109,.5)}
+.del-box p{margin:0 0 6px;font-size:14px}
+.danger-btn{background:linear-gradient(135deg,#ff4d6d,#d6284a);color:#fff}
+.danger-btn:disabled{opacity:.6}
+.restore-line{margin-top:6px;text-align:center}
+.restore-line .link-btn{min-height:48px;padding:0 6px;font-weight:800;color:var(--hint);text-decoration:underline}
+/* used daily video: gray, not tappable */
+.shop-item.used{filter:grayscale(1);opacity:.5;pointer-events:none;border-style:solid}
+.shop-item.used .si-price{background:rgba(255,255,255,.15);color:var(--muted);font-size:13px}
+/* zero hints: gray, gently zooming in and out, with the + */
+.hint-btn .hb-plus{display:none}
+.hint-btn.zero .hb-plus{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#ffb84d;color:#3a2600;font-size:17px;line-height:1;filter:none}
+.hint-btn.zero{filter:none}
+.hint-btn.zero > *:not(.hb-plus){filter:grayscale(1)}
+.hint-btn.zero,.hint-chip.zero{animation:zpulse 1.6s ease-in-out infinite}
+.hint-btn.zero.nudge{animation:nudge .5s}
+@keyframes zpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+/* next level: a bright band sweeps across with the level number, then the jars drop in */
+.lv-trans{position:fixed;inset:0;z-index:15;display:flex;align-items:center;pointer-events:none;overflow:hidden}
+.lv-band{width:100%;padding:18px 0;display:flex;flex-direction:column;align-items:center;gap:2px;transform:translateX(-110%);
+  background:linear-gradient(90deg,transparent,rgba(255,77,141,.92) 12%,rgba(255,184,77,.95) 50%,rgba(46,230,214,.92) 88%,transparent);box-shadow:0 0 40px rgba(255,184,77,.55)}
+.lv-band b{font-size:44px;font-weight:900;letter-spacing:4px;color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.25),0 0 22px rgba(255,255,255,.7)}
+.lv-band span{font-size:14px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:rgba(255,255,255,.92)}
+.lv-trans.go .lv-band{animation:lvBand 1.3s cubic-bezier(.3,.9,.4,1) forwards}
+@keyframes lvBand{0%{transform:translateX(-110%)}22%{transform:translateX(0)}70%{transform:translateX(0);opacity:1}100%{transform:translateX(110%);opacity:.6}}
+#board.enter .jar{animation:jarIn .6s cubic-bezier(.2,1.25,.4,1) both;animation-delay:.42s}
+#board.enter .row .jar:nth-child(2){animation-delay:.48s}#board.enter .row .jar:nth-child(3){animation-delay:.54s}#board.enter .row .jar:nth-child(4){animation-delay:.6s}
+#board.enter .row:nth-child(2) .jar{animation-delay:.58s}#board.enter .row:nth-child(2) .jar:nth-child(2){animation-delay:.64s}#board.enter .row:nth-child(2) .jar:nth-child(3){animation-delay:.7s}
+@keyframes jarIn{from{transform:translateY(-38vh) scale(.85);opacity:0}70%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.hint-btn.zero,.hint-chip.zero{animation:none}.lv-trans.go .lv-band{animation-duration:.01s}#board.enter .jar{animation:none!important}}
+.acct-ic{display:block;width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round}

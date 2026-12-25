@@ -36,8 +36,29 @@ function validPlay(p) {
   return countOf(p.j) === countOf(L.jars);
 }
 const validHid = (v, j) => Array.isArray(v) && v.length === j.length && v.every((x, k) => Array.isArray(x) && x.length === j[k].length);
+// Hints work like a counter that can be merged between phones without ever losing or doubling anything:
+// hints = 5 free + hints gained (g) on every phone + hints in every purchase (each purchase token counted once) - hints used (u) on every phone.
+// ctr = this phone's own g/u, cl = the other phones' g/u (from the cloud save), buys = 'productId:token' for every purchase.
+// tok = purchase tokens from v1.3 (their hints are already inside g, so a buy with one of those tokens is never counted again).
+const HINT_OF = { hints_5: 5, hints_15: 15, hints_40: 40, noads_hints_40: 40 };
+const NOADS_OF = { remove_ads: 1, noads_hints_40: 1 };
+const DP = window.CJ_TEST ? 't' : 'd'; // the phone TEST build keeps its own entries in the cloud save, so its free test items never reach the real app
+const DEV_RE = new RegExp('^' + DP + '[0-9a-f]{8,40}$'), BUY_RE = /^[a-z0-9_]{1,40}:[\x21-\x7e]{1,600}$/;
+const nn = v => Number.isInteger(v) && v > 0 ? Math.min(v, 1e7) : 0;
+function calcHints(o) {
+  const old = new Set(o.tok), seen = new Set();
+  let t = FREE_HINTS + o.ctr.g - o.ctr.u;
+  Object.keys(o.cl).forEach(k => { if (k !== o.me) t += o.cl[k].g - o.cl[k].u; });
+  o.buys.forEach(b => { const i = b.indexOf(':'), tk = b.slice(i + 1); if (seen.has(tk) || old.has(tk)) return; seen.add(tk); t += HINT_OF[b.slice(0, i)] || 0; });
+  if (t < 0) { o.ctr.g += -t; t = 0; } // phones spent the same hints offline: forgive it, so a new purchase always shows in full
+  o.hints = Math.min(99999, t);
+  if (o.buys.some(b => NOADS_OF[b.slice(0, b.indexOf(':'))])) o.noAds = true;
+}
+// moves the counter to show n hints (only ever adds to g or u, so phones still merge correctly)
+function setHintsTo(o, n) { calcHints(o); const d = n - o.hints; if (d > 0) o.ctr.g += d; else if (d < 0) o.ctr.u += -d; calcHints(o); }
 function clean(s) {
-  const o = { unlocked: 1, done: {}, sound: true, tutorialDone: false, play: null, seen: {}, giantDay: '', adWins: 0, hints: FREE_HINTS, noAds: false, tok: [], hintAdDay: '', hintAds: 0 };
+  const o = { unlocked: 1, done: {}, sound: true, tutorialDone: false, play: null, seen: {}, giantDay: '', adWins: 0, hints: FREE_HINTS, noAds: false, tok: [], hintAdDay: '', hintAds: 0,
+    me: '', ctr: { g: 0, u: 0 }, cl: {}, buys: [], uid: '', asked: false, askedBuy: false };
   if (!s || typeof s !== 'object' || Array.isArray(s)) return o;
   const u = parseInt(s.unlocked, 10);
   o.unlocked = u >= 1 ? Math.min(u, LEVELS.length) : 1;
@@ -52,18 +73,33 @@ function clean(s) {
   if (s.seen && typeof s.seen === 'object') ['cobra', 'giant', 'match', 'mystery'].forEach(k => { if (s.seen[k]) o.seen[k] = 1; });
   if (typeof s.giantDay === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s.giantDay)) o.giantDay = s.giantDay;
   if (Number.isInteger(s.adWins) && s.adWins > 0) o.adWins = Math.min(s.adWins, 99);
-  if (Number.isInteger(s.hints) && s.hints >= 0) o.hints = Math.min(s.hints, 99999);
   o.noAds = s.noAds === true;
-  if (Array.isArray(s.tok)) o.tok = s.tok.filter(t => typeof t === 'string' && t.length < 400).slice(-60);
+  if (Array.isArray(s.tok)) o.tok = [...new Set(s.tok.filter(t => typeof t === 'string' && t.length < 400))].slice(-500);
   if (typeof s.hintAdDay === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s.hintAdDay)) { o.hintAdDay = s.hintAdDay; if (Number.isInteger(s.hintAds) && s.hintAds > 0) o.hintAds = Math.min(s.hintAds, 9); }
+  if (typeof s.me === 'string' && DEV_RE.test(s.me)) o.me = s.me;
+  if (s.ctr && typeof s.ctr === 'object') o.ctr = { g: nn(s.ctr.g), u: nn(s.ctr.u) };
+  if (s.cl && typeof s.cl === 'object' && !Array.isArray(s.cl)) Object.keys(s.cl).slice(0, 60).forEach(k => { const e = s.cl[k]; if (DEV_RE.test(k) && k !== o.me && e && typeof e === 'object') o.cl[k] = { g: nn(e.g), u: nn(e.u) }; });
+  if (Array.isArray(s.buys)) o.buys = [...new Set(s.buys.filter(b => typeof b === 'string' && BUY_RE.test(b)))].slice(-3000);
+  if (typeof s.uid === 'string' && /^[A-Za-z0-9]{1,128}$/.test(s.uid)) o.uid = s.uid;
+  o.asked = s.asked === true; o.askedBuy = s.askedBuy === true;
+  // the saved hint number wins (a v1.3 save has only that number; it becomes this phone's counter)
+  if (Number.isInteger(s.hints) && s.hints >= 0) setHintsTo(o, Math.min(s.hints, 99999)); else calcHints(o);
   return o;
+}
+// counters only ever grow, so merging two copies = the bigger of each number (safe to repeat)
+function mergeCtr(k, c) {
+  if (!c) return;
+  if (!k || k === save.me) { save.ctr = { g: Math.max(save.ctr.g, c.g), u: Math.max(save.ctr.u, c.u) }; return; }
+  const a = save.cl[k] || { g: 0, u: 0 }; save.cl[k] = { g: Math.max(a.g, c.g), u: Math.max(a.u, c.u) };
 }
 function parse(txt) { try { return JSON.parse(txt); } catch (e) { return null; } }
 let localTxt = null;
 try { localTxt = localStorage.getItem(KEY); } catch (e) {}
 let save = clean(parse(localTxt));
+const cloud = { auth: null, busy: false, again: 0, pulled: false, t: 0, sig: '', pushed: '', signing: false, ready: false };
 function persist() {
   const txt = JSON.stringify(save);
+  if (cloud.auth) { const g = syncSig(); if (g !== cloud.sig) { cloud.sig = g; cloudSoon(20000); } }
   try { localStorage.setItem(KEY, txt); } catch (e) {}
   if (Prefs) { try { Prefs.set({ key: KEY, value: txt }).catch(() => {}); } catch (e) {} }
 }
@@ -80,10 +116,18 @@ if (Prefs) {
       save.tutorialDone = save.tutorialDone || n.tutorialDone;
       save.noAds = save.noAds || n.noAds;
       n.tok.forEach(t => { if (!save.tok.includes(t)) save.tok.push(t); });
-      if (localTxt === null) { save.sound = n.sound; if (!save.play) save.play = n.play; save.hints = n.hints; save.hintAdDay = n.hintAdDay; save.hintAds = n.hintAds; }
+      n.buys.forEach(b => { if (!save.buys.includes(b)) save.buys.push(b); });
+      if (localTxt === null) {
+        save.sound = n.sound; if (!save.play) save.play = n.play; save.hintAdDay = n.hintAdDay; save.hintAds = n.hintAds;
+        if (!save.me && n.me) save.me = n.me;
+        save.uid = save.uid || n.uid; save.asked = save.asked || n.asked; save.askedBuy = save.askedBuy || n.askedBuy;
+      }
+      mergeCtr(n.me || save.me, n.ctr);
+      Object.keys(n.cl).forEach(k => mergeCtr(k, n.cl[k]));
+      calcHints(save);
       persist();
       if (JSON.stringify(save) !== before) {
-        syncSound(); syncHints(); if (save.noAds) adBanner(false);
+        syncSound(); syncHints(); if (save.noAds) adBanner(false); if (shopOpen()) renderShop();
         if ($('home').classList.contains('active')) refreshHome();
         if ($('levels').classList.contains('active')) buildGrid();
       }
@@ -149,10 +193,15 @@ const sfx = {
     const t = tunes[k % tunes.length];
     t.forEach((f, i) => tone(f, i === 5 ? 0.7 : 0.18, 'triangle', 0.22, i * 0.13));
   },
+  // next level: a soft whoosh, a rising sparkle chime and the jars landing
+  level() { noise(0.6, 'bandpass', 500, 3400, 0.2, 0, 0.14);
+            [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.34, 'triangle', 0.12, 0.1 + i * 0.07));
+            tone(1568, 0.55, 'sine', 0.06, 0.38); tone(2093, 0.7, 'sine', 0.045, 0.45);
+            [0, 1, 2].forEach(k => tone(190 - k * 12, 0.09, 'sine', 0.12, 0.78 + k * 0.07, 120)); },
   pops()  { for (let i = 0; i < 6; i++) tone(300 + Math.random() * 600, 0.08, 'sine', 0.12, 0.3 + i * 0.18 + Math.random() * 0.1, 1400); }
 };
-function syncSound() { $('soundHome').textContent = $('soundGame').textContent = save.sound ? '🔊' : '🔇'; $('soundHow').textContent = save.sound ? '🔊 Sound: on' : '🔇 Sound: off'; }
-['soundHome', 'soundGame', 'soundHow'].forEach(id => $(id).onclick = () => { save.sound = !save.sound; persist(); syncSound(); sfx.click(); });
+function syncSound() { $('soundHome').textContent = $('soundGame').textContent = save.sound ? '🔊' : '🔇'; }
+['soundHome', 'soundGame'].forEach(id => $(id).onclick = () => { save.sound = !save.sound; persist(); syncSound(); sfx.click(); });
 
 // ---------- ads (Google AdMob) ----------
 // Banner: only on the game screen, with its own space reserved below the jars (never over them).
@@ -174,6 +223,7 @@ function setAdH(h) {
 function adBanner(on) {
   ads.want = on = on && !save.noAds;
   if (!AdMob || !ads.ready) return;
+  if (on && !cloud.ready) return; // start-up: purchases and the cloud save are checked first
   if (on) {
     if (!ads.banner) { ads.banner = 1; adCall('showBanner', { adId: AD_IDS.banner, adSize: 'ADAPTIVE_BANNER', position: 'BOTTOM_CENTER', margin: 0 }).catch(() => { ads.banner = 0; }); }
     else if (ads.banner === 2) { ads.banner = 1; adCall('resumeBanner').catch(() => {}); setAdH(ads.h); }
@@ -197,7 +247,7 @@ function adFull(on) {
 }
 // called when the player leaves the win popup
 function adMaybeInter() {
-  if (!AdMob || !ads.ready || save.noAds || save.adWins < 5 || ads.showing || Date.now() - ads.lastFull < 90000) return;
+  if (!AdMob || !ads.ready || !cloud.ready || save.noAds || save.adWins < 5 || ads.showing || Date.now() - ads.lastFull < 90000) return;
   if (ads.inter !== 2 || Date.now() - ads.interAt > 55 * 60000) { if (ads.inter === 2) ads.inter = 0; adPrepInter(); return; }
   ads.inter = 0; save.adWins = 0; persist();
   adFull(true); adCall('showInterstitial').catch(() => adFull(false));
@@ -349,7 +399,7 @@ function syncHints() {
 }
 function nudge(el) { el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge'); }
 async function useHint() {
-  if (busy || won || cobra.attack || cobra.over || hint.busy || introOpen() || howOpen() || shopOpen() || (tut.active && tut.step < TUT.length)) return;
+  if (busy || won || cobra.attack || cobra.over || hint.busy || introOpen() || howOpen() || shopOpen() || cardOpen() || (tut.active && tut.step < TUT.length)) return;
   actx(); sfx.click();
   if (save.hints <= 0) { openShop(true); return; }
   if (hintOn()) { nudge($('hintBtn')); toast(sel === hint.a ? 'Now drop it in the jar with the arrow' : 'Take the top ball from the jar with the arrow', 1600); return; }
@@ -360,7 +410,7 @@ async function useHint() {
   hint.busy = false; syncHints();
   if (g0 !== gen || s0 !== boardSig() || won || !$('game').classList.contains('active')) return; // board changed meanwhile: no hint used
   if (r && r.move) {
-    save.hints = Math.max(0, save.hints - 1); persist();
+    save.ctr.u++; calcHints(save); persist();
     hint.sig = s0; hint.a = r.move[0]; hint.b = r.move[1];
     if (sel >= 0) { markSel(sel, false); sel = -1; }
     render(); syncHints(); sfx.pick();
@@ -370,7 +420,7 @@ async function useHint() {
 }
 $('hintBtn').onclick = useHint;
 hook.hints = () => save.hints;
-hook.setHints = n => { save.hints = n; persist(); syncHints(); };
+hook.setHints = n => { setHintsTo(save, n); persist(); syncHints(); };
 hook.hintState = () => ({ a: hint.a, b: hint.b, on: hintOn(), busy: hint.busy });
 hook.hintSolve = (j, c, st, bud) => hintSolve(j, c, st, bud || HINT_BUDGET);
 
@@ -405,8 +455,10 @@ function renderShop() {
   if (save.noAds) a.innerHTML = '<div class="shop-owned">✓ Ads removed — thank you! ❤️</div>';
   else ['remove_ads', 'noads_hints_40'].forEach(id => a.appendChild(shopItem(id)));
   const d = today(), used = save.hintAdDay === d ? save.hintAds : 0;
-  const v = $('shopVideo'); v.disabled = ads.asking || !!shop.buying;
-  $('shopVideoSub').textContent = ads.asking ? 'Loading video…' : used >= VIDEO_HINTS ? 'Come back tomorrow for another' : VIDEO_HINTS === 1 ? 'Free · 1 a day' : `Free · ${VIDEO_HINTS - used} left today`;
+  const v = $('shopVideo'), out = used >= VIDEO_HINTS;
+  v.disabled = out || ads.asking || !!shop.buying; v.classList.toggle('used', out);
+  v.querySelector('.si-price').textContent = out ? '✓ Used' : '+1 FREE';
+  $('shopVideoSub').textContent = ads.asking ? 'Loading video…' : out ? 'Come back tomorrow for another free hint' : VIDEO_HINTS === 1 ? 'Free · 1 a day' : `Free · ${VIDEO_HINTS - used} left today`;
 }
 function openShop(fromHint) {
   shop.fromHint = !!fromHint;
@@ -427,12 +479,19 @@ function loadPrices() {
   }).catch(() => {}).then(() => { shop.loading = false; if (shopOpen()) renderShop(); });
 }
 // gives what was bought; a purchase token is only ever used once
+// (kept as 'productId:token' in save.buys, shared with the player's other phones through the cloud save)
 function grant(id, token) {
   const k = SKU[id]; if (!k) return false;
-  if (token) { if (save.tok.includes(token)) return false; save.tok.push(token); if (save.tok.length > 60) save.tok.shift(); }
-  if (k.hints) save.hints = Math.min(99999, save.hints + k.hints);
-  if (k.noAds) { save.noAds = true; adBanner(false); }
+  token = token ? String(token) : '';
+  if (token && save.tok.includes(token)) return false; // given by v1.3 already (its hints are in the counter)
+  const key = id + ':' + token;
+  if (token && BUY_RE.test(key)) { if (save.buys.includes(key)) return false; save.buys.push(key); }
+  else { if (token) save.tok.push(token); if (k.hints) save.ctr.g += k.hints; } // odd token: counted here once
+  if (k.noAds) save.noAds = true;
+  calcHints(save);
+  if (save.noAds) { adBanner(false); ads.inter = 0; }
   persist(); syncHints(); if (shopOpen()) renderShop();
+  cloudSoon(1500);
   return true;
 }
 function finishTx(t) {
@@ -447,6 +506,7 @@ function handleTx(t) {
   if (grant(t.productIdentifier, t.purchaseToken || t.transactionId)) {
     sfx.done();
     toast(k.noAds && k.hints ? `👑 Ads removed + ${k.hints} hints!` : k.noAds ? '🚫 Ads removed — enjoy!' : `💡 +${k.hints} hints!`, 2000);
+    if (GSI && !cloud.auth && !save.askedBuy) { cloud.ask = 'buy'; setTimeout(maybeAsk, 1800); }
   }
   finishTx(t);
 }
@@ -467,8 +527,8 @@ async function buy(id) {
 }
 // picks up purchases made earlier, on another device, or that were pending
 function restorePurchases(say) {
-  if (!Pay) { if (say) toast('Purchases work in the Google Play app', 1600); return; }
-  Promise.resolve().then(() => Pay.getPurchases({ productType: 'inapp' })).then(r => {
+  if (!Pay) { if (say) toast('Purchases work in the Google Play app', 1600); return Promise.resolve(); }
+  return Promise.resolve().then(() => Pay.getPurchases({ productType: 'inapp' })).then(r => {
     const list = (r && r.purchases) || [];
     const had = JSON.stringify([save.hints, save.noAds]);
     list.forEach(handleTx);
@@ -484,7 +544,7 @@ $('shopVideo').onclick = async () => {
   ads.asking = true; renderShop();
   const r = await adReward();
   ads.asking = false;
-  if (r === 'ok') { save.hintAds++; save.hints = Math.min(99999, save.hints + 1); persist(); sfx.done(); toast('💡 +1 hint!', 1400); }
+  if (r === 'ok') { save.hintAds++; save.ctr.g++; calcHints(save); persist(); sfx.done(); toast('💡 +1 hint!', 1400); }
   else if (r === 'cancel') toast('Watch the whole video to get the hint', 1500);
   else toast('No video right now — please try again later', 1600);
   renderShop();
@@ -497,6 +557,303 @@ if (window.CJ_TEST) document.querySelector('.foot').insertAdjacentHTML('afterbeg
 hook.buy = id => buy(id);
 hook.shopState = () => ({ open: shopOpen(), noAds: save.noAds, hints: save.hints, items: [...document.querySelectorAll('#shop .shop-item')].map(b => b.dataset.id || 'video') });
 
+// ---------- cloud save (optional Sign in with Google) ----------
+// The player's levels, hints and purchases are kept in their own record in Firebase (Firestore players/{their id}).
+// Only they can read or write it (Firestore rules). Each phone writes only its own entry; every phone adds all entries up.
+const GSI = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.GoogleSignIn;
+const FB = { key: 'AIzaSyAJeJF-ZH2LYFg_oJ8wmfRS2pyYrLOif3E', project: 'color-jars', client: '568301215035-s2ssnmvc0gla7g59orhue639c2h7ugc1.apps.googleusercontent.com' };
+const FS_DOC = uid => 'https://firestore.googleapis.com/v1/projects/' + FB.project + '/databases/(default)/documents/players/' + encodeURIComponent(uid);
+const AUTH_KEY = 'cj_auth';
+const net = (u, o) => (hook.fetch || fetch)(u, o);
+const SEEN_K = ['cobra', 'giant', 'match', 'mystery'];
+function toFS(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (typeof v === 'string') return { stringValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(toFS) } };
+  const f = {}; Object.keys(v).forEach(k => { f[k] = toFS(v[k]); }); return { mapValue: { fields: f } };
+}
+function fromFS(x) {
+  if (!x || typeof x !== 'object') return null;
+  if ('integerValue' in x) return parseInt(x.integerValue, 10);
+  if ('doubleValue' in x) return Number(x.doubleValue);
+  if ('stringValue' in x) return String(x.stringValue);
+  if ('booleanValue' in x) return x.booleanValue === true;
+  if ('arrayValue' in x) return ((x.arrayValue && x.arrayValue.values) || []).map(fromFS);
+  if ('mapValue' in x) { const o = {}, f = (x.mapValue && x.mapValue.fields) || {}; Object.keys(f).forEach(k => { o[k] = fromFS(f[k]); }); return o; }
+  return null;
+}
+// finished levels as a small bit map (500 levels = 84 characters)
+function bitsIn(done) {
+  const b = new Uint8Array(Math.ceil(LEVELS.length / 8));
+  Object.keys(done).forEach(k => { const i = Number(k); if (i >= 0 && i < LEVELS.length) b[i >> 3] |= 1 << (i & 7); });
+  let s = ''; b.forEach(x => { s += String.fromCharCode(x); }); return btoa(s);
+}
+function bitsOut(s) {
+  const r = [];
+  try { const t = atob(s); for (let i = 0; i < Math.min(LEVELS.length, t.length * 8); i++) if (t.charCodeAt(i >> 3) & (1 << (i & 7))) r.push(i); } catch (e) {}
+  return r;
+}
+function syncSig() { return [save.me, save.ctr.g, save.ctr.u, save.unlocked, Object.keys(save.done).length, save.buys.length, save.tok.length, save.noAds, save.tutorialDone, Object.keys(save.seen).length, save.hintAdDay, save.hintAds].join(','); }
+function myEntry() {
+  return { g: save.ctr.g, u: save.ctr.u, unl: save.unlocked, done: bitsIn(save.done), seen: Object.keys(save.seen), tut: !!save.tutorialDone, na: !!save.noAds,
+    tk: save.buys.slice(), ot: save.tok.slice(), vd: save.hintAdDay, vn: save.hintAds, t: Date.now() };
+}
+// takes in what the player's other phones saved (everything only ever grows, so nothing is lost or counted twice)
+function mergeCloud(dev) {
+  Object.keys(dev).slice(0, 80).forEach(k => {
+    const e = dev[k];
+    if (!DEV_RE.test(k) || !e || typeof e !== 'object' || Array.isArray(e)) return;
+    mergeCtr(k, { g: nn(e.g), u: nn(e.u) });
+    const un = parseInt(e.unl, 10); if (un >= 1) save.unlocked = Math.max(save.unlocked, Math.min(un, LEVELS.length));
+    if (typeof e.done === 'string') bitsOut(e.done).forEach(i => { save.done[i] = 1; });
+    if (Array.isArray(e.seen)) e.seen.forEach(x => { if (SEEN_K.includes(x)) save.seen[x] = 1; });
+    if (e.tut === true) save.tutorialDone = true;
+    if (e.na === true) save.noAds = true;
+    if (Array.isArray(e.tk)) e.tk.forEach(b => { if (typeof b === 'string' && BUY_RE.test(b) && !save.buys.includes(b)) save.buys.push(b); });
+    if (Array.isArray(e.ot)) e.ot.forEach(t => { if (typeof t === 'string' && t && t.length < 400 && !save.tok.includes(t)) save.tok.push(t); });
+    if (typeof e.vd === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(e.vd)) {
+      const vn = Math.min(9, nn(e.vn));
+      if (e.vd > save.hintAdDay) { save.hintAdDay = e.vd; save.hintAds = vn; } else if (e.vd === save.hintAdDay) save.hintAds = Math.max(save.hintAds, vn);
+    }
+  });
+  Object.keys(save.done).forEach(k => { save.unlocked = Math.max(save.unlocked, Math.min(LEVELS.length, Number(k) + 2)); });
+  if (save.done[0]) save.tutorialDone = true;
+  calcHints(save);
+  // phones known here that are missing or behind in the cloud get written back too
+  return Object.keys(save.cl).filter(k => { const e = dev[k]; return !e || nn(e.g) < save.cl[k].g || nn(e.u) < save.cl[k].u; });
+}
+function afterMerge() {
+  persist(); syncHints(); if (save.noAds) { adBanner(false); ads.inter = 0; }
+  if (shopOpen()) renderShop();
+  if ($('home').classList.contains('active')) refreshHome();
+  if ($('levels').classList.contains('active')) buildGrid();
+}
+function saveAuth() {
+  const txt = cloud.auth ? JSON.stringify(cloud.auth) : '';
+  try { if (txt) localStorage.setItem(AUTH_KEY, txt); else localStorage.removeItem(AUTH_KEY); } catch (e) {}
+  if (Prefs) { try { (txt ? Prefs.set({ key: AUTH_KEY, value: txt }) : Prefs.remove({ key: AUTH_KEY })).catch(() => {}); } catch (e) {} }
+}
+const validAuth = a => a && typeof a === 'object' && typeof a.uid === 'string' && /^[A-Za-z0-9]{1,128}$/.test(a.uid) && typeof a.rt === 'string' && a.rt.length > 10;
+async function loadAuth() {
+  let a = null;
+  try { a = parse(localStorage.getItem(AUTH_KEY)); } catch (e) {}
+  if (!validAuth(a) && Prefs) { try { const r = await Prefs.get({ key: AUTH_KEY }); a = parse(r && r.value); } catch (e) {} }
+  if (validAuth(a) && GSI) { cloud.auth = { uid: a.uid, rt: a.rt, it: String(a.it || ''), exp: Number(a.exp) || 0, email: String(a.email || ''), name: String(a.name || '') }; saveAuth(); }
+  syncAcct();
+}
+async function fbSignIn(idToken) {
+  const r = await net('https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=' + FB.key, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ postBody: 'id_token=' + encodeURIComponent(idToken) + '&providerId=google.com', requestUri: 'http://localhost', returnSecureToken: true }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.localId || !j.refreshToken) throw Object.assign(new Error('auth'), { code: 'FAILED' });
+  return { uid: j.localId, rt: j.refreshToken, it: j.idToken, exp: Date.now() + (parseInt(j.expiresIn, 10) || 3600) * 1000 - 120000, email: j.email || '', name: j.displayName || '' };
+}
+// a fresh Firebase pass (1 hour) from the saved sign-in
+async function idTok() {
+  const a = cloud.auth; if (!a) throw new Error('out');
+  if (a.it && Date.now() < a.exp) return a.it;
+  const r = await net('https://securetoken.googleapis.com/v1/token?key=' + FB.key, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(a.rt) });
+  const j = await r.json().catch(() => ({}));
+  if (cloud.auth !== a) throw new Error('out');
+  if (!r.ok || !j.id_token) {
+    if (r.status === 400 || r.status === 401 || r.status === 403) { cloud.auth = null; saveAuth(); syncAcct(); toast('Please sign in again to keep saving your progress', 2600); }
+    throw new Error('refresh');
+  }
+  a.it = j.id_token; a.rt = j.refresh_token || a.rt; a.exp = Date.now() + (parseInt(j.expires_in, 10) || 3600) * 1000 - 120000; saveAuth();
+  return a.it;
+}
+async function cloudGet(a) {
+  const it = await idTok();
+  const r = await net(FS_DOC(a.uid), { headers: { Authorization: 'Bearer ' + it } });
+  if (r.status === 404) return {};
+  if (!r.ok) throw new Error('get ' + r.status);
+  const j = await r.json();
+  const d = fromFS({ mapValue: { fields: (j && j.fields) || {} } }) || {};
+  return d.dev && typeof d.dev === 'object' && !Array.isArray(d.dev) ? d.dev : {};
+}
+async function cloudPush(a, extra, keep) {
+  const it = await idTok();
+  const dev = {}; dev[save.me] = myEntry();
+  let q = 'updateMask.fieldPaths=v&updateMask.fieldPaths=at&updateMask.fieldPaths=dev.' + save.me;
+  extra.forEach(k => { dev[k] = { g: save.cl[k].g, u: save.cl[k].u }; q += '&updateMask.fieldPaths=dev.' + k + '.g&updateMask.fieldPaths=dev.' + k + '.u'; });
+  const r = await net(FS_DOC(a.uid) + '?' + q, { method: 'PATCH', keepalive: !!keep, headers: { Authorization: 'Bearer ' + it, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: toFS({ v: 1, at: Date.now(), dev }).mapValue.fields }) });
+  if (!r.ok) throw new Error('push ' + r.status);
+}
+// pull = read the other phones first; then write this phone's entry
+async function cloudSync(pull, keep) {
+  const a = cloud.auth;
+  if (!a || !save.me) return false;
+  if (cloud.busy) { cloud.again = Math.max(cloud.again, pull ? 2 : 1); return cloud.busy; }
+  clearTimeout(cloud.t);
+  cloud.busy = (async () => {
+    let ok = false;
+    try {
+      let extra = [];
+      if (pull) {
+        const dev = await cloudGet(a);
+        if (cloud.auth !== a) return false;
+        extra = mergeCloud(dev); cloud.pulled = true; afterMerge();
+      }
+      const g = syncSig();
+      await cloudPush(a, extra, keep);
+      cloud.pushed = g; cloud.err = 0; ok = true;
+      if (syncSig() === g) { cloud.sig = g; clearTimeout(cloud.t); }
+    } catch (e) { cloud.err = (cloud.err || 0) + 1; }
+    return ok;
+  })();
+  const ok = await cloud.busy;
+  cloud.busy = false; syncAcct();
+  const again = cloud.again; cloud.again = 0;
+  if (cloud.auth && again) cloudSync(again === 2);
+  else if (cloud.auth && !ok) cloudSoon(60000); // offline: try again in a minute
+  return ok;
+}
+function cloudSoon(ms) { if (!cloud.auth) return; clearTimeout(cloud.t); cloud.t = setTimeout(() => cloudSync(!cloud.pulled), ms); }
+hook.cloud = () => ({ auth: !!cloud.auth, uid: cloud.auth ? cloud.auth.uid : '', me: save.me, pulled: cloud.pulled, busy: !!cloud.busy, err: cloud.err || 0, ready: cloud.ready, ctr: save.ctr, cl: save.cl, buys: save.buys.slice() });
+hook.sync = pull => cloudSync(pull !== false);
+hook.expireAuth = () => { if (cloud.auth) { cloud.auth.exp = 0; cloud.auth.it = ''; } };
+
+// this install's own id (a random number made on this phone, never backed up, so a restored backup on a new phone gets a new one)
+async function deviceId() {
+  let id = '';
+  if (GSI && GSI.deviceId) { try { const r = await GSI.deviceId(); if (r && /^d[0-9a-f]{16}$/.test(r.id)) id = DP + r.id.slice(1); } catch (e) {} }
+  if (!id) {
+    try { id = localStorage.getItem('cj_dev') || ''; } catch (e) {}
+    if (!DEV_RE.test(id)) {
+      const b = new Uint8Array(8); try { crypto.getRandomValues(b); } catch (e) { b.forEach((x, i) => { b[i] = Math.random() * 256; }); }
+      id = DP + [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+      try { localStorage.setItem('cj_dev', id); } catch (e) {}
+    }
+  }
+  return id;
+}
+// a save that came from another install (backup restore, reinstall): its numbers move to that install's entry
+function adoptMe(id) {
+  if (!DEV_RE.test(id) || save.me === id) return;
+  if (save.me) { const o = save.me, a = save.cl[o] || { g: 0, u: 0 }; save.cl[o] = { g: Math.max(a.g, save.ctr.g), u: Math.max(a.u, save.ctr.u) }; save.ctr = save.cl[id] || { g: 0, u: 0 }; }
+  delete save.cl[id];
+  save.me = id; calcHints(save); persist(); syncHints();
+}
+
+// ---------- sign in / account screens ----------
+const G_SVG = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+document.querySelectorAll('.gbtn .g').forEach(e => { e.innerHTML = G_SVG; });
+const isOpen = id => !$(id).classList.contains('hidden');
+const cardOpen = () => isOpen('signin') || isOpen('acct');
+// asks Google for the player's account (mode: auto = silent, sheet = account list, button = full sign-in)
+async function googleToken(mode) {
+  try { return await GSI.signIn({ clientId: FB.client, mode }); }
+  catch (e) { if (mode === 'sheet' && e && e.code === 'NO_CREDENTIAL') return GSI.signIn({ clientId: FB.client, mode: 'button' }); throw e; }
+}
+async function signIn(mode) {
+  if (!GSI || cloud.signing) return false;
+  cloud.signing = true; syncAcct();
+  const quiet = mode === 'auto';
+  try {
+    const r = await googleToken(mode);
+    if (!r || !r.idToken) throw Object.assign(new Error('no token'), { code: 'FAILED' });
+    const a = await fbSignIn(r.idToken);
+    if (!a.email && r.email) a.email = r.email;
+    if (!a.name && r.name) a.name = r.name;
+    cloud.auth = a; cloud.pulled = false; saveAuth();
+    save.uid = a.uid; save.asked = true; persist();
+    closeCards();
+    const ok = await cloudSync(true);
+    toast(ok ? '✓ Signed in — your progress is saved' : '✓ Signed in — it will save when you are online', 2000);
+    restorePurchases(false);
+    return true;
+  } catch (e) {
+    const c = e && e.code;
+    if (!quiet && c !== 'CANCELLED') toast(c === 'NO_CREDENTIAL' ? 'Add a Google account to this phone first (Settings › Accounts)' : 'Could not sign in — check the internet and try again', 2600);
+    return false;
+  } finally { cloud.signing = false; syncAcct(); }
+}
+async function signOut() {
+  if (!cloud.auth) return;
+  await Promise.race([cloudSync(false), wait(3000)]);
+  cloud.auth = null; cloud.pulled = false; saveAuth(); save.uid = ''; persist();
+  try { const p = GSI && GSI.signOut(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  syncAcct(); toast('Signed out. Your progress stays on this phone.', 2200);
+}
+// deletes the cloud save and the sign-in; a fresh Google sign-in first proves it is the owner
+async function deleteAccount() {
+  const old = cloud.auth; if (!old || cloud.signing) return;
+  cloud.signing = true; syncAcct();
+  try {
+    let r;
+    try { r = await googleToken('sheet'); } catch (e) { if (e && e.code === 'CANCELLED') return; throw e; }
+    const a = await fbSignIn(r.idToken);
+    if (a.uid !== old.uid) { toast('Please choose the same Google account you signed in with', 2400); return; }
+    const d = await net(FS_DOC(a.uid), { method: 'DELETE', headers: { Authorization: 'Bearer ' + a.it } });
+    if (!d.ok && d.status !== 404) throw new Error('delete ' + d.status);
+    const x = await net('https://identitytoolkit.googleapis.com/v1/accounts:delete?key=' + FB.key, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: a.it }) });
+    if (!x.ok) throw new Error('account ' + x.status);
+    cloud.auth = null; cloud.pulled = false; saveAuth(); save.uid = ''; persist();
+    try { const p = GSI.signOut(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+    $('acctDelBox').classList.add('hidden');
+    toast('Your account and cloud save are deleted. Progress on this phone stays.', 3000);
+  } catch (e) { toast('Could not delete right now — check the internet and try again', 2400); }
+  finally { cloud.signing = false; syncAcct(); }
+}
+function syncAcct() {
+  const on = !!cloud.auth, b = $('acctBtn');
+  b.classList.toggle('hidden', !GSI); b.classList.toggle('on', on);
+  b.setAttribute('aria-label', on ? 'Account: signed in' : 'Account: sign in');
+  $('acctOut').classList.toggle('hidden', on); $('acctIn').classList.toggle('hidden', !on);
+  if (on) {
+    $('acctEmail').textContent = cloud.auth.email || cloud.auth.name || 'your Google account';
+    $('acctSync').textContent = cloud.busy ? 'Saving…' : cloud.err ? 'Offline — saves when you are online' : cloud.pulled ? '✓ Progress saved to the cloud' : 'Connecting…';
+  } else $('acctDelBox').classList.add('hidden');
+  document.querySelectorAll('#signinGo,#acctGo,#acctOutBtn,#acctDel,#acctDelYes').forEach(x => { x.disabled = cloud.signing; });
+  document.querySelectorAll('.gbtn .gt').forEach(x => { x.textContent = cloud.signing ? 'Signing in…' : 'Continue with Google'; });
+}
+function closeCards() { $('signin').classList.add('hidden'); }
+// the welcome card: first start (once), and once after a purchase when not signed in
+function openWelcome(kind) {
+  if (!GSI || cloud.auth) return;
+  const buy = kind === 'buy';
+  $('signinTitle').textContent = buy ? 'Keep your purchase safe 🔒' : 'Save your progress';
+  $('signinText').textContent = buy ? 'Sign in with Google so your hints and Remove Ads stay with you — on this phone and on any new phone.' : 'Sign in with Google to keep your levels and hints safe — on this phone and on any new phone.';
+  $('signin').classList.remove('hidden'); $('signin').scrollTop = 0;
+  save.asked = true; if (buy) save.askedBuy = true;
+  persist();
+}
+function maybeAsk() {
+  if (!GSI || cloud.auth || cloud.signing || !cloud.ask) return;
+  if (cloud.ask === 'first' && save.asked) { cloud.ask = ''; return; }
+  const otherOpen = isOpen('how') || isOpen('priv') || isOpen('acct') || isOpen('signin') || isOpen('win') || isOpen('over') || introOpen();
+  if (otherOpen || (cloud.ask === 'first' && !$('home').classList.contains('active'))) return;
+  const k = cloud.ask; cloud.ask = ''; openWelcome(k);
+}
+$('signinGo').onclick = () => { sfx.click(); signIn('sheet'); };
+$('signinLater').onclick = () => { sfx.click(); closeCards(); toast('You can sign in any time with the account button at the top', 2000); };
+$('acctBtn').onclick = () => { actx(); sfx.click(); syncAcct(); $('acct').classList.remove('hidden'); $('acct').scrollTop = 0; if (cloud.auth) cloudSync(true); };
+$('acctGo').onclick = () => { sfx.click(); signIn('sheet'); };
+$('acctOutBtn').onclick = () => { sfx.click(); signOut(); };
+$('acctDel').onclick = () => { sfx.click(); $('acctDelBox').classList.remove('hidden'); };
+$('acctDelNo').onclick = () => { sfx.click(); $('acctDelBox').classList.add('hidden'); };
+$('acctDelYes').onclick = () => { sfx.click(); deleteAccount(); };
+$('acctClose').onclick = () => { sfx.click(); if (!cloud.signing) $('acct').classList.add('hidden'); };
+
+// start: device id, saved sign-in and the cloud save first, then purchases; ads wait for both (max ~6 s),
+// so a player who removed ads never sees one, even on a new phone
+function openGate() { if (cloud.ready) return; cloud.ready = true; adBanner(ads.want); }
+async function boot() {
+  setTimeout(openGate, 6000);
+  try { adoptMe(await deviceId()); } catch (e) {}
+  await loadAuth();
+  if (cloud.auth) await Promise.race([cloudSync(true), wait(4000)]);
+  await Promise.race([restorePurchases(false), wait(3500)]);
+  openGate(); loadPrices();
+  if (GSI && !cloud.auth && !save.asked) {
+    if (!(await signIn('auto')) && !cloud.auth && !save.asked) { cloud.ask = 'first'; maybeAsk(); }
+  }
+}
+
 // ---------- screens ----------
 let gen = 0, winT = 0;
 function show(id) {
@@ -504,7 +861,7 @@ function show(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
   document.body.classList.toggle('playing', id === 'game');
   adBanner(id === 'game');
-  if (id === 'home') refreshHome();
+  if (id === 'home') { refreshHome(); setTimeout(maybeAsk, 400); }
   if (id === 'levels') buildGrid();
 }
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { sfx.click(); show(b.dataset.go); });
@@ -773,9 +1130,24 @@ function showWin() {
   $('nextBtn').textContent = last ? '🏆 All levels cleared!' : 'Next Level ›';
   $('win').classList.remove('hidden');
 }
+// next level: a bright band sweeps over the screen with the level number, and the new jars drop in
+let lvT = 0;
+function levelTransition(i) {
+  startLevel(i, false);
+  if (hook.quick) return;
+  const t = $('lvTrans'), b = $('board'), g0 = gen;
+  $('lvTransN').textContent = 'LEVEL ' + (i + 1); $('lvTransS').textContent = secOf(i).name;
+  clearTimeout(lvT);
+  t.classList.remove('hidden', 'go'); b.classList.remove('enter'); void t.offsetWidth; t.classList.add('go'); b.classList.add('enter');
+  sfx.level(); busy = true;
+  lvT = setTimeout(() => {
+    t.classList.add('hidden'); t.classList.remove('go'); b.classList.remove('enter');
+    if (g0 === gen) { busy = false; if (relayout) { relayout = false; render(); placeTut(); } }
+  }, 1350);
+}
 $('nextBtn').onclick = () => {
   sfx.click(); $('win').classList.add('hidden');
-  if (lvl === LEVELS.length - 1) { toast('More levels coming soon 😊'); show('levels'); } else startLevel(lvl + 1, false);
+  if (lvl === LEVELS.length - 1) { toast('More levels coming soon 😊'); show('levels'); } else levelTransition(lvl + 1);
   adMaybeInter();
 };
 $('againBtn').onclick = () => { sfx.click(); startLevel(lvl, false); adMaybeInter(); };
@@ -830,7 +1202,7 @@ function cobraTimerReset() {
 function cobraTimerStop() { clearInterval(cobra.iv); }
 function cobraTick() {
   const now = Date.now(), dt = Math.min(1000, now - cobra.last); cobra.last = now;
-  const paused = !$('game').classList.contains('active') || won || cobra.attack || cobra.over || introOpen() || howOpen() || ads.showing || shopOpen() || document.hidden || tut.active || hook.noCobra;
+  const paused = !$('game').classList.contains('active') || won || cobra.attack || cobra.over || introOpen() || howOpen() || ads.showing || shopOpen() || cardOpen() || document.hidden || tut.active || hook.noCobra;
   if (paused) return;
   cobra.left -= dt;
   $('cobraTime').textContent = fmt(cobra.left);
@@ -867,7 +1239,9 @@ function timeWords(ms) {
   return m + ':' + String(r).padStart(2, '0') + ' mins';
 }
 function showOver() {
-  const b = $('watchBtn'); b.textContent = '▶ Watch AD to get more +' + timeWords(halfMs()); b.disabled = false; b.classList.add('shine');
+  const b = $('watchBtn'); b.disabled = false; b.classList.add('shine');
+  b.textContent = (save.noAds ? '▶ Continue +' : '▶ Watch AD to get more +') + timeWords(halfMs());
+  $('overText').textContent = save.noAds ? 'Do you want to continue the game?' : 'Do you want to continue the game by watching an ad?';
   const art = $('overArt'); art.innerHTML = '';
   const c = $('giant').cloneNode(true); c.removeAttribute('id'); c.className = 'giant awake angry raise'; art.appendChild(c);
   $('over').classList.remove('hidden');
@@ -876,11 +1250,13 @@ function continueGame(free) {
   $('over').classList.add('hidden'); cobra.over = false;
   cobraEl().classList.remove('rage');
   cobra.hits = 1; cobraTimerReset(); keepBoard();
-  toast((free ? 'No video right now — here is your time free! ' : 'Keep going! ') + '⏰ ' + fmt(cobra.left), free ? 1600 : 1000);
+  toast((free === 'na' ? 'Keep going! ' : free ? 'No video right now — here is your time free! ' : 'Keep going! ') + '⏰ ' + fmt(cobra.left), free ? 1600 : 1000);
 }
 $('watchBtn').onclick = async () => {
   if (ads.asking || !cobra.over) return;
-  sfx.click(); ads.asking = true;
+  sfx.click();
+  if (save.noAds) { continueGame('na'); return; } // Remove Ads = no ad of any kind
+  ads.asking = true;
   const b = $('watchBtn'), g0 = gen; b.disabled = true; b.classList.remove('shine'); b.textContent = 'Loading video…';
   const r = await adReward();
   ads.asking = false;
@@ -1300,10 +1676,11 @@ $('skipTut').onclick = () => { sfx.click(); hideTut(); save.tutorialDone = true;
 
 // ---------- privacy (in-app page, no navigation) ----------
 $('privBtn').onclick = () => { sfx.click(); $('priv').classList.remove('hidden'); };
+document.querySelectorAll('[data-priv]').forEach(e => { e.onclick = () => { sfx.click(); $('priv').classList.remove('hidden'); $('priv').scrollTop = 0; }; });
 $('privClose').onclick = () => { sfx.click(); $('priv').classList.add('hidden'); };
 
 // ---------- app in background: save, and release the audio device ----------
-function onHide() { keepTimer(); persist(); if (ac && ac.state === 'running') { try { const p = ac.suspend(); if (p && p.catch) p.catch(() => {}); } catch (e) {} } }
+function onHide() { keepTimer(); persist(); if (cloud.auth && save.me && syncSig() !== cloud.pushed) cloudSync(false, true); if (ac && ac.state === 'running') { try { const p = ac.suspend(); if (p && p.catch) p.catch(() => {}); } catch (e) {} } }
 document.addEventListener('visibilitychange', () => { if (document.hidden) onHide(); });
 window.addEventListener('pagehide', onHide);
 
@@ -1319,8 +1696,11 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 // Android back button (Capacitor App plugin)
 const App = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
 if (App) App.addListener('pause', onHide);
-if (App) App.addListener('resume', () => { if (ads.showing) setTimeout(() => adFull(false), 600); if (AdMob && !ads.ready) adsInit(); if (!shop.buying) restorePurchases(false); });
+if (App) App.addListener('resume', () => { if (ads.showing) setTimeout(() => adFull(false), 600); if (AdMob && !ads.ready) adsInit(); if (cloud.auth) cloudSync(true).then(() => { if (!shop.buying) restorePurchases(false); }); else if (!shop.buying) restorePurchases(false); });
 if (App) App.addListener('backButton', () => {
+  if (isOpen('priv') && isOpen('signin')) { $('priv').classList.add('hidden'); return; }
+  if (isOpen('signin')) { if (!cloud.signing) closeCards(); return; }
+  if (isOpen('acct')) { if (!cloud.signing) { if (isOpen('acctDelBox')) $('acctDelBox').classList.add('hidden'); else $('acct').classList.add('hidden'); } return; }
   if (shopOpen()) { if (!shop.buying && !ads.asking) closeShop(); return; }
   if (!$('priv').classList.contains('hidden')) { $('priv').classList.add('hidden'); return; }
   if (!$('how').classList.contains('hidden')) { $('how').classList.add('hidden'); return; }
@@ -1331,5 +1711,5 @@ if (App) App.addListener('backButton', () => {
   App.exitApp();
 });
 
-syncSound(); refreshHome(); adsInit(); setTimeout(() => { restorePurchases(false); loadPrices(); }, 1500);
+syncSound(); refreshHome(); syncAcct(); adsInit(); boot();
 })();
