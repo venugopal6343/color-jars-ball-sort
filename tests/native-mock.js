@@ -50,6 +50,14 @@
         }
       };
     })(),
+    // Fake Google Play In-App Updates. URL flag upd=1 (update out), upd=progress (already started), upd=cancel|fail (start ends that way), upd=no (none)
+    AppUpdate: !q.get('upd') ? undefined : (() => {
+      const U = M.upd = { checks: 0, starts: 0, mode: q.get('upd') };
+      return {
+        check() { U.checks++; const m = U.mode; return Promise.resolve({ available: m !== 'no' && m !== 'progress', inProgress: m === 'progress', immediate: m !== 'no', flexible: true, versionCode: 99, staleDays: 2, priority: 0 }); },
+        start() { U.starts++; const m = U.mode; return new Promise((res, rej) => setTimeout(() => m === 'fail' ? rej(Object.assign(new Error('fail'), { code: 'FAILED' })) : res({ result: m === 'cancel' ? 'cancelled' : 'ok' }), 30)); }
+      };
+    })(),
     App: {
       addListener(ev, cb) { (M.listeners[ev] = M.listeners[ev] || []).push(cb); return Promise.resolve({ remove() {} }); },
       exitApp() { M.exited++; }

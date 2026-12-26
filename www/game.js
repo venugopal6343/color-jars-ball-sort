@@ -436,7 +436,7 @@ const SKU = {
   noads_hints_40: { noAds: true, hints: 40, ic: '👑', title: 'No Ads + 40 Hints', sub: 'Lifetime no ads + 40 hints', price: '₹199', tag: 'BEST DEAL', cls: 'gold' }
 };
 const isPack = id => id.indexOf('hints_') === 0;
-const shop = { prices: {}, loaded: false, loading: false, buying: '', fromHint: false };
+const shop = { prices: {}, loaded: false, loading: false, buying: '', fromHint: false, pend: '', askedNow: false };
 const shopOpen = () => !$('shop').classList.contains('hidden');
 function shopItem(id) {
   const k = SKU[id], b = document.createElement('button');
@@ -506,13 +506,15 @@ function handleTx(t) {
   if (grant(t.productIdentifier, t.purchaseToken || t.transactionId)) {
     sfx.done();
     toast(k.noAds && k.hints ? `👑 Ads removed + ${k.hints} hints!` : k.noAds ? '🚫 Ads removed — enjoy!' : `💡 +${k.hints} hints!`, 2000);
-    if (GSI && !cloud.auth && !save.askedBuy) { cloud.ask = 'buy'; setTimeout(maybeAsk, 1800); }
+    if (GSI && !cloud.auth && !save.askedBuy && !shop.askedNow) { cloud.ask = 'buy'; setTimeout(maybeAsk, 1800); }
   }
   finishTx(t);
 }
 async function buy(id) {
-  if (shop.buying || ads.asking) return;
+  if (shop.buying || ads.asking || cloud.signing) return;
   sfx.click();
+  // not signed in: once per app start, ask them to sign in first so the purchase is kept with their Google account
+  if (GSI && !cloud.auth && !shop.askedNow && (Pay || hook.fakePay)) { shop.askedNow = true; shop.pend = id; openWelcome('pre'); return; }
   if (!Pay) { if (hook.fakePay) { handleTx({ productIdentifier: id, purchaseToken: 'test-' + Date.now() + '-' + Math.random(), purchaseState: '1' }); } else toast('Purchases work in the Google Play app', 1600); return; }
   if (!shop.prices[id]) { loadPrices(); toast('Not available right now — please try again later', 1800); return; }
   shop.buying = id; renderShop();
@@ -555,6 +557,7 @@ if (Pay) {
 hook.fakePay = !!window.CJ_TEST;
 if (window.CJ_TEST) document.querySelector('.foot').insertAdjacentHTML('afterbegin', '<b style="color:#ffd23f">TEST build · </b>');
 hook.buy = id => buy(id);
+hook.resetAsk = () => { shop.askedNow = false; };
 hook.shopState = () => ({ open: shopOpen(), noAds: save.noAds, hints: save.hints, items: [...document.querySelectorAll('#shop .shop-item')].map(b => b.dataset.id || 'video') });
 
 // ---------- cloud save (optional Sign in with Google) ----------
@@ -743,7 +746,7 @@ function adoptMe(id) {
 const G_SVG = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 document.querySelectorAll('.gbtn .g').forEach(e => { e.innerHTML = G_SVG; });
 const isOpen = id => !$(id).classList.contains('hidden');
-const cardOpen = () => isOpen('signin') || isOpen('acct');
+const cardOpen = () => isOpen('signin') || isOpen('acct') || isOpen('upd');
 // asks Google for the player's account (mode: auto = silent, sheet = account list, button = full sign-in)
 async function googleToken(mode) {
   try { return await GSI.signIn({ clientId: FB.client, mode }); }
@@ -761,14 +764,16 @@ async function signIn(mode) {
     if (!a.name && r.name) a.name = r.name;
     cloud.auth = a; cloud.pulled = false; saveAuth();
     save.uid = a.uid; save.asked = true; persist();
+    const pend = shop.pend;
     closeCards();
     const ok = await cloudSync(true);
     toast(ok ? '✓ Signed in — your progress is saved' : '✓ Signed in — it will save when you are online', 2000);
-    restorePurchases(false);
+    await Promise.race([restorePurchases(false), wait(3000)]);
+    if (pend && cloud.auth) setTimeout(() => { if (!shop.buying) buy(pend); }, 600);
     return true;
   } catch (e) {
     const c = e && e.code;
-    if (!quiet && c !== 'CANCELLED') toast(c === 'NO_CREDENTIAL' ? 'Add a Google account to this phone first (Settings › Accounts)' : 'Could not sign in — check the internet and try again', 2600);
+    if (!quiet && c !== 'CANCELLED') toast(c === 'NO_CREDENTIAL' ? 'Add a Google account to this phone first (Settings › Accounts)' : 'Could not sign in — check the internet and try again' + (e && e.message && e.message !== 'auth' && e.message !== 'no token' ? ' (' + String(e.message).slice(0, 60) + ')' : ''), 3200);
     return false;
   } finally { cloud.signing = false; syncAcct(); }
 }
@@ -811,26 +816,37 @@ function syncAcct() {
   document.querySelectorAll('#signinGo,#acctGo,#acctOutBtn,#acctDel,#acctDelYes').forEach(x => { x.disabled = cloud.signing; });
   document.querySelectorAll('.gbtn .gt').forEach(x => { x.textContent = cloud.signing ? 'Signing in…' : 'Continue with Google'; });
 }
-function closeCards() { $('signin').classList.add('hidden'); }
+function closeCards() { $('signin').classList.add('hidden'); shop.pend = ''; syncLater(); if (upd && upd.want) setTimeout(maybeUpdate, 300); }
 // the welcome card: first start (once), and once after a purchase when not signed in
 function openWelcome(kind) {
   if (!GSI || cloud.auth) return;
-  const buy = kind === 'buy';
-  $('signinTitle').textContent = buy ? 'Keep your purchase safe 🔒' : 'Save your progress';
-  $('signinText').textContent = buy ? 'Sign in with Google so your hints and Remove Ads stay with you — on this phone and on any new phone.' : 'Sign in with Google to keep your levels and hints safe — on this phone and on any new phone.';
+  const buy = kind === 'buy', pre = kind === 'pre';
+  $('signinTitle').textContent = pre ? 'Sign in before you buy 🔒' : buy ? 'Keep your purchase safe 🔒' : 'Save your progress';
+  $('signinText').textContent = pre ? 'Sign in with Google so your hints and Remove Ads are kept safe with your account — even on a new phone or after reinstalling.'
+    : buy ? 'Sign in with Google so your hints and Remove Ads stay with you — on this phone and on any new phone.' : 'Sign in with Google to keep your levels and hints safe — on this phone and on any new phone.';
   $('signin').classList.remove('hidden'); $('signin').scrollTop = 0;
-  save.asked = true; if (buy) save.askedBuy = true;
+  syncLater();
+  save.asked = true; if (buy || pre) save.askedBuy = true;
   persist();
 }
+// the second button: "Buy without signing in" while a purchase waits, else "Not now"
+function syncLater() { $('signinLater').textContent = shop.pend ? 'Buy without signing in' : 'Not now'; }
 function maybeAsk() {
+  if (typeof maybeUpdate === 'function') { maybeUpdate(); if (isOpen('upd')) return; }
   if (!GSI || cloud.auth || cloud.signing || !cloud.ask) return;
   if (cloud.ask === 'first' && save.asked) { cloud.ask = ''; return; }
-  const otherOpen = isOpen('how') || isOpen('priv') || isOpen('acct') || isOpen('signin') || isOpen('win') || isOpen('over') || introOpen();
+  const otherOpen = isOpen('how') || isOpen('priv') || isOpen('acct') || isOpen('signin') || isOpen('upd') || isOpen('win') || isOpen('over') || introOpen();
   if (otherOpen || (cloud.ask === 'first' && !$('home').classList.contains('active'))) return;
   const k = cloud.ask; cloud.ask = ''; openWelcome(k);
 }
 $('signinGo').onclick = () => { sfx.click(); signIn('sheet'); };
-$('signinLater').onclick = () => { sfx.click(); closeCards(); toast('You can sign in any time with the account button at the top', 2000); };
+$('signinLater').onclick = () => {
+  if (cloud.signing) return;
+  const pend = shop.pend;
+  closeCards();
+  if (pend) { buy(pend); return; }
+  sfx.click(); toast('You can sign in any time with the account button at the top', 2000);
+};
 $('acctBtn').onclick = () => { actx(); sfx.click(); syncAcct(); $('acct').classList.remove('hidden'); $('acct').scrollTop = 0; if (cloud.auth) cloudSync(true); };
 $('acctGo').onclick = () => { sfx.click(); signIn('sheet'); };
 $('acctOutBtn').onclick = () => { sfx.click(); signOut(); };
@@ -849,10 +865,55 @@ async function boot() {
   if (cloud.auth) await Promise.race([cloudSync(true), wait(4000)]);
   await Promise.race([restorePurchases(false), wait(3500)]);
   openGate(); loadPrices();
+  checkUpdate();
   if (GSI && !cloud.auth && !save.asked) {
     if (!(await signIn('auto')) && !cloud.auth && !save.asked) { cloud.ask = 'first'; maybeAsk(); }
   }
 }
+
+// ---------- "Update available" (Google Play In-App Updates) ----------
+// When Google Play has a newer version, the game asks once a day; Update opens Google Play's own update screen.
+var Upd = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AppUpdate;
+var upd = { want: false, info: null, starting: false };
+var UPD_KEY = 'cj_upd_day';
+async function checkUpdate() {
+  if (!Upd) return;
+  let r = null;
+  try { r = await Upd.check(); } catch (e) { return; }
+  if (!r || !r.immediate) return;
+  upd.info = r;
+  if (r.inProgress) { startUpdate(); return; } // an update they already started: carry on
+  if (!r.available) return;
+  let day = ''; try { day = localStorage.getItem(UPD_KEY) || ''; } catch (e) {}
+  if (day === today()) return;
+  upd.want = true; maybeUpdate();
+}
+function maybeUpdate() {
+  if (!upd || !upd.want || isOpen('upd')) return;
+  const busyNow = isOpen('how') || isOpen('priv') || isOpen('acct') || isOpen('signin') || isOpen('win') || isOpen('over') || shopOpen() || introOpen() || ads.showing || (tut.active && tut.step < TUT.length);
+  if (busyNow || !$('home').classList.contains('active')) return;
+  upd.want = false;
+  $('upd').classList.remove('hidden'); $('upd').scrollTop = 0;
+}
+function updLater() {
+  $('upd').classList.add('hidden');
+  try { localStorage.setItem(UPD_KEY, today()); } catch (e) {}
+  maybeAsk();
+}
+async function startUpdate() {
+  if (!Upd || upd.starting) return;
+  upd.starting = true; $('updGo').disabled = true;
+  let r = null;
+  try { r = await Upd.start(); } catch (e) { r = null; }
+  upd.starting = false; $('updGo').disabled = false;
+  if (r && r.result === 'ok') { $('upd').classList.add('hidden'); return; } // Google Play takes over and restarts the game
+  if (r && r.result === 'cancelled') { updLater(); return; }
+  updLater(); toast('Could not start the update — you can update from Google Play', 2400);
+}
+$('updGo').onclick = () => { sfx.click(); startUpdate(); };
+$('updLater').onclick = () => { sfx.click(); updLater(); };
+hook.checkUpdate = () => checkUpdate();
+hook.update = () => ({ open: isOpen('upd'), want: upd.want, info: upd.info, starting: upd.starting });
 
 // ---------- screens ----------
 let gen = 0, winT = 0;
@@ -1698,6 +1759,7 @@ const App = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plu
 if (App) App.addListener('pause', onHide);
 if (App) App.addListener('resume', () => { if (ads.showing) setTimeout(() => adFull(false), 600); if (AdMob && !ads.ready) adsInit(); if (cloud.auth) cloudSync(true).then(() => { if (!shop.buying) restorePurchases(false); }); else if (!shop.buying) restorePurchases(false); });
 if (App) App.addListener('backButton', () => {
+  if (isOpen('upd')) { if (!upd || !upd.starting) updLater(); return; }
   if (isOpen('priv') && isOpen('signin')) { $('priv').classList.add('hidden'); return; }
   if (isOpen('signin')) { if (!cloud.signing) closeCards(); return; }
   if (isOpen('acct')) { if (!cloud.signing) { if (isOpen('acctDelBox')) $('acctDelBox').classList.add('hidden'); else $('acct').classList.add('hidden'); } return; }

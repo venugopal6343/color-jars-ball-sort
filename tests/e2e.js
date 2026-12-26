@@ -198,7 +198,7 @@
       ok(txt() === 'Hints: 1' && !$('hintBtn').classList.contains('zero'), 'game button shows Hints: 1');
       $('hintBtn').click(); await waitFor(() => H.hintState().on, 20000, 'last hint');
       ok(txt() === 'Hints: 0' && $('hintBtn').classList.contains('zero'), 'button turns grey "Hints: 0"');
-      ok(getComputedStyle($('hintBtn')).filter.includes('grayscale'), 'grey look');
+      ok([...$('hintBtn').children].some(c => !c.classList.contains('hb-plus') && getComputedStyle(c).filter.includes('grayscale')) || getComputedStyle($('hintBtn')).filter.includes('grayscale'), 'grey look');
       const hb = readBoard(); const st0 = H.hintState(); tap(st0.a); await sleep(5); tap(st0.b); await idle();
       H.noCobra = false; await sleep(50);
       $('hintBtn').click(); await sleep(30);
@@ -1076,16 +1076,56 @@
       G.mode = 'nocred'; $('acctGo').click(); await sleep(250); ok(/Google account/.test($('toast').textContent), 'no Google account on the phone: told');
       G.mode = 'fail'; $('acctGo').click(); await sleep(250); ok(/Could not sign in/.test($('toast').textContent), 'failure: told'); G.mode = '1';
       $('acctClose').click(); await sleep(20);
-      // 11. after buying while signed out: one "keep your purchase safe" card
-      if (P) { P.result = 'ok'; H.buy('hints_5'); await waitFor(() => visible($('signin')), 5000, 'purchase sign-in card');
-        ok(/Keep your purchase safe/.test($('signinTitle').textContent), 'purchase card title');
-        window.__mock.fire('backButton'); await sleep(20); ok(!visible($('signin')), 'Back closes the sign-in card');
-        H.buy('hints_5'); await sleep(2500); ok(!visible($('signin')), 'purchase card shown only once'); }
+      // 11. buying while signed out: "Sign in before you buy" first (once per start); Back cancels; "Buy without signing in" goes on
+      if (P) { P.result = 'ok'; const h1 = H.hints();
+        H.buy('hints_5'); await waitFor(() => visible($('signin')), 3000, 'pre-purchase sign-in card');
+        ok(/before you buy/.test($('signinTitle').textContent) && /Buy without signing in/.test($('signinLater').textContent), 'pre-purchase card: ' + $('signinTitle').textContent + ' / ' + $('signinLater').textContent);
+        window.__mock.fire('backButton'); await sleep(300); ok(!visible($('signin')) && H.hints() === h1, 'Back closes the card, nothing bought');
+        ok(/Not now/.test($('signinLater').textContent), 'second button back to Not now');
+        H.resetAsk(); H.buy('hints_5'); await waitFor(() => visible($('signin')), 3000, 'pre-purchase card again');
+        $('signinLater').click(); await waitFor(() => H.hints() === h1 + 5, 5000, 'bought without signing in');
+        await sleep(2500); ok(!visible($('signin')), 'no second card right after buying');
+        H.buy('hints_5'); await waitFor(() => H.hints() === h1 + 10, 5000, 'second purchase, no card'); ok(!visible($('signin')), 'asked only once per start'); }
       // 12. a different Google account: separate save, nothing lost here
       const h0 = H.hints(); G.account = { sub: 'u2', email: 'second@example.com', name: 'Two' };
       $('acctBtn').click(); await sleep(20); $('acctGo').click(); await waitFor(() => H.cloud().auth && H.cloud().pulled && !H.cloud().busy, 4000, 'second account');
       ok(H.cloud().uid === 'fbu2' && doc('fbu2') && H.hints() === h0, 'second account gets its own save, hints kept');
       ok(/second@example\.com/.test($('acctEmail').textContent), 'account shows the email'); $('acctClose').click();
+      // 13. signed out, tap buy, sign in from the card: the purchase goes on by itself
+      if (P) { $('acctBtn').click(); await sleep(20); $('acctOutBtn').click(); await waitFor(() => !H.cloud().auth, 5000, 'signed out for buy');
+        $('acctClose').click(); await sleep(20);
+        H.resetAsk(); const h2 = H.hints(); H.buy('hints_15'); await waitFor(() => visible($('signin')), 3000, 'pre-purchase card (sign-in path)');
+        $('signinGo').click(); await waitFor(() => H.cloud().auth && H.hints() >= h2 + 15, 8000, 'signed in, then bought');
+        ok(!visible($('signin')) && H.cloud().auth, 'card closed, signed in, purchase done: ' + h2 + ' -> ' + H.hints()); }
+      return { out, jsErrors: errors.slice() };
+    },
+    // "Update available" (page /?native=1&upd=1 on a clean save): card on the home screen, Later remembered for the day,
+    // Update starts Google Play's screen, cancel and failure handled, waits behind other screens, Back = Later, a started update carries on
+    async update() {
+      const out = []; const ok = (c, m) => { if (!c) out.push('FAIL ' + m); };
+      const H = window.__cj, M = window.__mock, U = M && M.upd;
+      if (!U) return { out: ['FAIL load the page as /?native=1&upd=1 with a clean save'], jsErrors: errors.slice() };
+      await waitFor(() => visible($('upd')), 8000, 'update card');
+      ok(U.checks === 1 && /Update available/.test($('upd').textContent) && visible($('updGo')) && visible($('updLater')), 'update card with two buttons');
+      $('updLater').click(); await sleep(30);
+      ok(!visible($('upd')) && localStorage.getItem('cj_upd_day'), 'Later closes it and remembers today');
+      await H.checkUpdate(); await sleep(30); ok(!visible($('upd')), 'not asked again the same day');
+      localStorage.removeItem('cj_upd_day'); await H.checkUpdate(); await sleep(30); ok(visible($('upd')), 'asked again on another day');
+      $('updGo').click(); await sleep(150); ok(U.starts === 1 && !visible($('upd')), 'Update starts Google Play update');
+      U.mode = 'cancel'; localStorage.removeItem('cj_upd_day'); await H.checkUpdate(); await sleep(30);
+      $('updGo').click(); await sleep(150); ok(U.starts === 2 && !visible($('upd')) && localStorage.getItem('cj_upd_day'), 'cancelled on Google screen: closed, ask tomorrow');
+      U.mode = 'fail'; localStorage.removeItem('cj_upd_day'); await H.checkUpdate(); await sleep(30);
+      $('updGo').click(); await sleep(150); ok(!visible($('upd')) && /Could not start the update/.test($('toast').textContent), 'failure: told');
+      U.mode = '1'; localStorage.removeItem('cj_upd_day'); await H.checkUpdate(); await sleep(30);
+      window.__mock.fire('backButton'); await sleep(30); ok(!visible($('upd')) && localStorage.getItem('cj_upd_day') && !M.exited, 'Back = Later, app stays open');
+      localStorage.removeItem('cj_upd_day'); $('howBtn').click(); await sleep(20); await H.checkUpdate(); await sleep(30);
+      ok(!visible($('upd')) && H.update().want, 'waits while How to play is open');
+      $('howClose').click(); $('levelsBtn').click(); await sleep(50); document.querySelector('#levels [data-go="home"]').click(); await sleep(600);
+      ok(visible($('upd')), 'shown when back on the home screen');
+      $('updLater').click(); await sleep(20);
+      U.mode = 'progress'; const s0 = U.starts; await H.checkUpdate(); await sleep(150); ok(U.starts === s0 + 1 && !visible($('upd')), 'an update already started carries on by itself');
+      U.mode = 'no'; localStorage.removeItem('cj_upd_day'); await H.checkUpdate(); await sleep(30); ok(!visible($('upd')), 'no update: nothing shown');
+      localStorage.removeItem('cj_upd_day');
       return { out, jsErrors: errors.slice() };
     },
     readBoard, save, checkLayout

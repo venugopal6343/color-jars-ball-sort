@@ -76,6 +76,7 @@ Every level is played start to finish by a robot through real taps. Layouts are 
 ## Releases
 | Version | Date | Notes |
 |---|---|---|
+| 1.4.1 (code 11) | Dec 2026 | In-app update prompt, Google sign-in fix, optional sign-in before buying |
 | 1.4.0 (code 10) | Dec 2026 | Optional Google sign-in with cloud save, Remove Ads removes every ad, level transition, shop daily-hint timer |
 | 1.3.0 (code 9) | Dec 2026 | 500 levels in 20 worlds, hints shop and in-app purchases |
 | 1.2.1 (code 7) | Dec 2026 | AdMob ads, 200 levels, sleepy-giant timer, rules button |
